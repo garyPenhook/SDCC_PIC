@@ -1,0 +1,1431 @@
+/* asexpr.c */
+
+/*
+ *  Copyright (C) 1989-2026  Alan R. Baldwin
+ *
+ *  This program is free software: you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License as published by
+ *  the Free Software Foundation, either version 3 of the License, or
+ *  (at your option) any later version.
+ *
+ *  This program is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU General Public License for more details.
+ *
+ *  You should have received a copy of the GNU General Public License
+ *  along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ *
+ * Alan R. Baldwin
+ * 721 Berkeley St.
+ * Kent, Ohio  44240
+ *
+ *   With enhancements from
+ *
+ *	Bill McKinnon (BM)
+ *	w_mckinnon at conknet dot com
+ */
+
+#include "sdas.h"
+#include "asxxxx.h"
+
+/*)Module	asexpr.c
+ *
+ *	The module asexpr.c contains the routines to evaluate
+ *	arithmetic/numerical expressions.  The functions in
+ *	asexpr.c perform a recursive evaluation of the arithmetic
+ *	expression read from the assembler-source text line.
+ *	The expression may include binary/unary operators, brackets,
+ *	symbols, labels, and constants in hexadecimal, decimal, octal
+ *	and binary.  Arithmetic operations are prioritized and
+ *	evaluated by normal arithmetic conventions.
+ *
+ *	asexpr.c contains the following functions:
+ *		void	abscheck()
+ *		a_uint	absexpr()
+ *		void	binop()
+ *		void	clrexpr()
+ *		int	digit()
+ *		void	expr()
+ *		void	exprx()
+ *		void	exprmasks()
+ *		void	exprscan()
+ *		void	exprsym()
+ *		int	is_abs()
+ *		int	is_digit()
+ *	struct	sym *	newsym()
+ *		int	oprio()
+ *		int	rngchk()
+ *		void	term()
+ *
+ *	asexpr.c contains no local/static variables
+ */
+
+/*)Function	void	expr(esp)
+ *
+ *		expr *	esp		pointer to an expr structure
+ *
+ *	The function expr() initializes variables, calls
+ *	the evaluation function exprx(), and may call the
+ *	complex argument exprscan() function.  The evaluation
+ *	stores its value and relocation information into
+ *	the expr structure supplied by the user.
+ *
+ *	local variables:
+ *		int	c		current assembler-source
+ *					text character
+ *		char *	jp		pointer to first source character
+ *		char *	kp		temporary pointer
+ *
+ *	global variables:
+ *		char	ctype[]		array of character types, one per
+ *					ASCII character
+ *		int	expr_radix	expr() radix value
+ *		int	ignrerr		ignore errors flag
+ *		char *	ip		pointer to next source character
+ *		int	radix		current assembler radix
+ *		int	rprterr		report errors flag
+ *
+ *	functions called:
+ *		void	exprx()		asexpr.c
+ *		void	exprscan()	asexpr.c
+ *		int	getnb()		aslex.c
+ *		void	unget()		aslex.c
+ *
+ *
+ *	side effects:
+ *		An expression is evaluated modifying the user supplied
+ *		expr structure, a sym structure maybe created for an
+ *		undefined symbol, and the parse of the expression may
+ *		terminate if a 'q' error occurs.
+ */
+
+/*
+ *	Notes about the processing of complex expressions that
+ *	is now supported by ASxxxx version 6 and later:
+ *
+ *	The function expr() has been modified to trap the
+ *	relocation errors, (r), and generate special symbols
+ *	to allow the relocations to be performed by the linker.
+ *
+ *	ASxxxx versions prior to 6 allowed only these
+ *	argument options:
+ *
+ *		1)	a local  constant
+ *		2)	a local  label
+ *		3)	a local  label +/- a constant
+ *		4)	a global constant
+ *		5)	a global label
+ *		6)	a global label +/- a constant
+ *
+ *	ASxxxx versions 6 and later support any valid
+ *	arithmetic or logical expression containing
+ *	local and/or global constants and/or labels.
+ *
+ *	The valid operations are all those
+ *	natively supported by the assembler.
+ *
+ */
+
+void
+expr(struct expr *esp)
+{
+	int c;
+	char *jp, *kp;
+
+	/*
+	 * Set ignore error
+	 * Clear The Inhibit Flag
+	 * Reset Relocation Error Count
+	 * Preset expr_radix
+	 */
+	ignrerr = (rprterr ? 0 : 1);
+	expr_radix = radix;
+	rlerr = 0;
+	/*
+	 *	Skip Any Leading White Space
+	 */
+	kp = ip;
+	c = getnb();
+	unget(c);
+	jp = ip;
+	ip = kp;
+	/*
+	 * Process Expression
+	 */
+	exprx(esp, 0);
+	/*
+	 * Reset error processing
+	 */
+	rprterr = 0;
+	ignrerr = 0;
+	/*
+	 * Push Complex Relocations To Linker
+	 */
+	if ((pass != 0) && (rlerr != 0) && (jp != ip)) {
+		exprscan(esp, jp, ip);
+	}
+}
+
+/*)Function	void	exprx(esp, n)
+ *
+ *		expr *	esp		pointer to an expr structure
+ *		int	n		a firewall priority
+ *
+ *	The function exprx() evaluates an expression and
+ *	stores its value and relocation information into
+ *	the expr structure supplied by the user. This
+ *	function should only be called after initialization
+ *	from expr() or recursively during exprx() processing.
+ *
+ *	local variables:
+ *		int	c		current assembler-source
+ *					text character
+ *		int	p		current operator priority
+ *		exp	re		internal expr structure
+ *
+ *	global variables:
+ *		char	ctype[]		array of character types, one per
+ *					ASCII character
+ *	functions called:
+ *		void	binop()		asexpr.c
+ *		void	clrexpr()	asexpr.c
+ *		void	exprx()		asexpr.c
+ *		int	get()		aslex.c
+ *		int	getnb()		aslex.c
+ *		int	oprio()		asexpr.c
+ *		void	xerr()		assubr.c
+ *		void	term()		asexpr.c
+ *		void	unget()		aslex.c
+ *
+ *
+ *	side effects:
+ *		An expression is evaluated modifying the user supplied
+ *		expr structure, a sym structure maybe created for an
+ *		undefined symbol, and the parse of the expression may
+ *		terminate if a 'q' error occurs.
+ */
+
+void
+exprx(struct expr *esp, int n)
+{
+	int c, p;
+	struct expr re;
+
+	/*
+	 * Process Expression
+	 */
+	term(esp);
+	while (ctype[c = getnb()] & BINOP) {
+		/*
+		 * Handle binary operators + - * / & | % ^ << >> [
+		 */
+		if ((p = oprio(c)) <= n)
+			break;
+		if ((c == '>' || c == '<') && c != get())
+			xerr('q', "Binary operator >> or << expected");
+		clrexpr(&re);
+		exprx(&re, p);
+		esp->e_rlcf |= re.e_rlcf;
+
+		binop(c, esp, &re);
+	}
+	unget(c);
+}
+
+/*)Function	void	exprscan(struct expr *esp, char *bgn, char *end)
+ *
+ *		struct expr *	esp	pointer to an expr structure
+ *		char *		bgn	pointer to first character of argument
+ *		char *		end	pointer to last + 1 character of argument
+ *
+ *	The function exprscan() is called when the evaluation
+ *	of the argument expression results in relocation
+ *	errors (rerr()).  Relocation errors are created
+ *	when the argument is not a symbol +/- constant.
+ *
+ *	The function scans the argument to detect those
+ *	elements that are local symbols, local equates, or
+ *	the program counter('.').  For each of these elements
+ *	a hidden global symbol is created.  These created
+ *	symbols are substituted for the original elements
+ *	in the argument.  A new hidden global symbol is
+ *	created which contains this new argument.  The
+ *	assembler outputs this special symbol to the
+ *	.rel file.  The linker then processes the supplied
+ *	argument generating the value for this argument.
+ *		
+ *	local variables:
+ *		int	c		character from argument
+ *		int	ct		character case type
+ *		int	sc		argument scanning character
+ *		int	scnt		number of '$'s in argument segment
+ *		int	i		loop counter
+ *		int	n		n$ number
+ *		int	v		digit value
+ *		char	nbufr[]		name string buffer
+ *		char	obufr[]		output string buffer
+ *		char	sbufr[]		scanning argument buffer
+ *		char *	o		obufr pointer
+ *		char *	s		generic buffer pointer
+ *		struct sym *	sp	symbol structure pointer
+ *		struct tsym *	tp	tempoary symbol structure pointer
+ *
+ *	global variables:
+ *		struct asmf *	asmc	pointer to the current input structure
+ *		char	ctype[]		character type
+ *		int	rlsym		relocatable symbol counter
+ *
+ *	functions called:
+ *		int	digit()		asexpr.c
+ *		struct sym * newsym()	asexpr.c
+ *		void	exprsym()	asexpr.c
+ *		a_uint	rngchk()	asexpr.c
+ *		struct sym * slookup()	assym.c
+ *		int	sprintf()	c_library
+ *		int	strncpy()	c_library
+ *
+ *
+ *	side effects:
+ *		An expression is evaluated modifying the user supplied
+ *		expr structure, multiple sym structures may be created.
+ */
+
+void
+exprscan(struct expr *esp, char *bgn, char *end)
+{
+	int c, ct;
+	int i, d;
+	a_uint n;
+	char sbufr[128];
+	char nbufr[128];
+	char obufr[256];
+	char *o, *s;
+	struct sym *sp;
+	struct tsym *tp;
+
+	/*
+	 * Clear buffers
+	 */
+	o = obufr;	/* output string buffer */
+	*o = 0;
+	s = sbufr;	/* argument string buffer */
+	*s = 0;
+
+	/*
+	 * Override R_MSB when linker evaluates expression
+	 */
+	esp->e_rlcf &= ~R_MSB;
+
+	while (bgn <= end) {
+		if (bgn == end) {
+			c = 0;
+			ct = 0;
+		} else {
+			ct = ctype[(c = *bgn & 0x7F)];
+		}
+		/*
+		 * Note: SPACE and ETC also have a ctype[c] of 0
+ 		 */
+		if ((ct == 0) || (ct == BINOP)) {
+			if (s != sbufr) {
+				s = sbufr;
+				/*
+				 * Determine first character type
+				 */
+				ct = ctype[*s & 0x007F];
+				/*
+				 * Evaluate digit sequences as reusable
+				 * symbols if followed by a '$'.
+				 */
+				while (ctype[*s++ & 0x007F] & RAD10) { ; }
+
+				if (((ct & RAD10) == RAD10) && (*(s-1) == '$') && (*s == 0)) {
+					s = sbufr;
+					n = 0;
+					while ((d = digit(*s++, 10)) >= 0) {
+						n = 10*n + d;
+					}
+					n = rngchk(n);
+					/*
+					 * Reusable symbol follows this symbol
+					 */
+					tp = symp->s_tsym;
+					for (i=0; i<NHASH; i++) {
+						sp = symhash[i];
+						while (sp) {
+							if (sp->s_tsym == tp) {
+								i = NHASH;
+								break;
+							}
+							sp = sp->s_sp;
+						}
+					}
+					/*
+					 * Create symbol name
+					 */
+					sprintf(nbufr, "%.32s.%.80s.%d$", asmc->afn, sp->s_id, n);
+					while (tp) {
+						if (tp->t_num == n) {
+							/*
+							 * Create/Update symbol
+							 */
+							sp = newsym(nbufr, sbufr, tp->t_area, tp->t_addr);
+							break;
+						}
+						tp = tp->t_lnk;
+					}
+					s = nbufr;
+				} else {
+					/*
+					 * Create/Update symbol
+					 */
+					sp = slookup(sbufr);
+					if (sp != NULL) {
+						if (sp == &dot) {
+							sprintf(nbufr, "%.32s_%d", asmc->afn, ++rlsym);
+							sp = newsym(nbufr, sbufr, sp->s_area, sp->s_addr);
+							s = nbufr;
+						} else {
+							sprintf(nbufr, "%.32s.%.80s", asmc->afn, sbufr);
+							if ((sp->s_flag & S_GBL) == 0) {
+								sp = newsym(nbufr, sbufr, sp->s_area, sp->s_addr);
+								s = nbufr;
+							} else {
+								sp = slookup(nbufr);
+								if (sp != NULL) {
+									sp->s_flag &= ~S_GBL;
+								}
+								s = sbufr;
+							}
+						}
+					} else {
+						s = sbufr;
+					}
+				}
+				while (*s) {
+					if (o < &obufr[250]) *o++ = *s;
+					s++;
+				}
+				s = sbufr;		/* clear symbol string */
+				*s = 0;
+			}
+			*o = c;				/* copy SPACE/ETC/BINOP or terminate string */
+			if (o < &obufr[250]) o++;	/* limit for exprsym() */
+		} else {
+			*s = c;				/* build symbol string */
+			if (s < &sbufr[126]) s++;	/* limit to buffer size */
+			*s = 0;				/* Terminate buffer */
+		}
+		bgn++;
+	}
+	/* strip trailing white space */
+	o = obufr + strlen(obufr);
+	while ((o != obufr) && (((c = *(--o)) == ' ') || (c == '\t'))) *o = 0;
+	/* create expression symbol */
+	exprsym(esp, obufr);
+}
+
+/*)Function	struct sym *newsym(char *str, struct area *ap, a_uint addr)
+ *
+ *
+ *		char *		str	contains the name of the new symbol
+ *		struct area *	ap	symbols area
+ *		a_uint		addr	symbol address
+ *
+ *	The function newsym() creates a new special symbol
+ *	with the attributes of global and hidden.
+ *	The name of the symbol is provided by the string str.
+ *	The symbols area and address values are set using
+ *	the ap and addr parameters.
+ *
+ *	local variables:
+ *		struct sym *	sp	the symbol structure
+ *
+ *	global variables:
+ *		int	rlsym		relocation symbol number
+ *
+ *	functions called:
+ *		struct sym * lookup()	assym.c
+ *		void	xerr()		assubr.c
+ *
+ *
+ *	side effects:
+ *		A new hidden global symbol may be created.
+ */
+
+struct sym *
+newsym(char *str, char *id, struct area *ap, a_uint addr)
+{
+	struct sym *sp;
+
+	sp = slookup(str);
+	if (sp == NULL) {
+		/*
+		 * Make a new global symbol but hidden
+		 */
+		sp = lookup(str);
+		sp->s_id = strsto(str);
+		sp->s_type = S_USER;
+		sp->s_flag |= (S_GBL | S_HID);
+		sp->s_expr = strsto(id);
+	}
+	sp->s_area = ap;
+	sp->s_addr = addr;
+
+	return(sp);
+}
+
+/*)Function	void	exprsym(struct expr *esp, char *str)
+ *
+ *		struct expr *	esp	pointer to the expression to modify
+ *		char *	str		pointer to the argument string
+ *
+ *	The function exprsym() creates a special symbol
+ *	to allow the linker to process complex arguments
+ *	containing more than just a constant or an external
+ *	symbol +/- a constant.
+ *
+ *	local variables:
+ *		char *	bufr		string buffer
+ *		char *	p		string pointer
+ *		sym	sp		pointer to a symbol structure
+ *
+ *	global variables:
+ *		int	rlsym		relocation symbol number
+ *		int	expr_radix	internal expr() radix value
+ *
+ *	functions called:
+ *		sym *	lookup()	assym.c
+ *		int	sprintf()	c_library
+ *		char *	strcat()	c_library
+ *		char *	strcpy()	c_library
+ *		char *	strsto()	assym.c
+ *		void	xerr()		assubr.c
+ *
+ *	side effects:
+ *		A new unique symbol is created and the expression
+ *		string required to calculate the value of the symbol
+ *		is saved in the symbol structure.
+ */
+
+void
+exprsym(struct expr *esp, char *str)
+{
+	char bufr[256];
+	char *p;
+	struct sym *sp;
+
+	/*
+	 * Create a new symbol
+	 */
+	sprintf(bufr, "%.32s_%d", asmc->afn, ++rlsym);
+	sp = lookup(bufr);
+	if ((sp->s_type == S_NEW) && (sp->s_flag == 0)) {
+		sp->s_id = strsto(bufr);
+		/*
+		 * Pass current radix to linker
+		 * when evaluating the expression.
+		 */
+		switch(expr_radix) {
+		case 2:		p = "^B(";	break;
+		case 8:		p = "^O(";	break;
+		case 10:	p = "^D(";	break;
+		case 16:	p = "^X(";	break;
+		default:	p = "";		break;
+		}
+		strcpy(bufr, p);
+		strcat(bufr, str);
+		if (*p) strcat(bufr, ")");
+		sp->s_expr = strsto(bufr);
+		/*
+		 * Make symbol global and hidden with an expression
+		 */
+		sp->s_flag |= (S_GBL | S_SWX | S_HID);
+	}
+	esp->e_flag = 1;
+	esp->e_addr = 0;
+	esp->e_base.e_sp = sp;
+}
+
+/*)Function	void	binop(c, esp, re)
+ * 
+ *		int	c		operation to perform
+ *		expr *	esp		pointer to LHS argument, result
+ *		expr *	re		pointer to RHS argument
+ *
+ *	The function binop() evaluates a binary operator and
+ *	stores its value and relocation information into the
+ *	esp structure supplied by the user.
+ *
+ *	Notes about the arithmetic:
+ *		The coding emulates N-Bit unsigned
+ *		arithmetic operations.  This allows
+ *		program compilation without regard to the
+ *		intrinsic integer length of the host
+ *		machine.
+ *
+ *	local variables:
+ *		a_uint	ae		value from expr esp
+ *		a_uint	ar		value from expr re
+ *		area *	ap		pointer to an area structure
+ *
+ *	functions called:
+ *		void	abscheck()	asexpr.c
+ *		void	err()		assubr.c
+ *		void	xerr()		assubr.c
+ */
+
+void
+binop(int c, struct expr *esp, struct expr *re)
+{
+	a_uint ae, ar;
+	int re_is_abs;
+	struct area *ap;
+
+	/*
+	 * N-Bit Unsigned Arithmetic
+	 */
+	ae = esp->e_addr;
+	ar = re->e_addr;
+
+	if (c == '+') {
+		/*
+		 * esp + re, at least one must be absolute
+		 */
+		if (esp->e_base.e_ap == NULL) {
+			/*
+			 * esp is absolute (constant),
+			 * use area from re
+			 */
+			esp->e_base.e_ap = re->e_base.e_ap;
+		} else
+		if (re->e_base.e_ap) {
+			/*
+			 * re should be absolute (constant)
+			 */
+			xerr('r', "Arg1 + Arg2, Arg2 must be a constant.");
+		}
+		if (esp->e_flag && re->e_flag)
+			xerr('r', "Arg1 + Arg2, Both arguments cannot be external.");
+		if (re->e_flag)
+			esp->e_flag = 1;
+		ae += ar;
+	} else
+	if (c == '-') {
+		/*
+		 * esp - re
+		 */
+		if ((ap = re->e_base.e_ap) != NULL) {
+			if (esp->e_base.e_ap == ap) {
+				esp->e_base.e_ap = NULL;
+			} else {
+				xerr('r', "Arg1 - Arg2, Arg2 must be in same area.");
+			}
+		}
+		if (re->e_flag)
+			xerr('r', "Arg1 - Arg2, Arg2 cannot be external.");
+		ae -= ar;
+	} else {
+		/*
+		 * Both operands (esp and re) must be constants
+		 */
+		re_is_abs = is_abs(re);
+		/* SD/MB :- postpone the abscheck to cases '>' and '['
+		   and change the right shift operator.. if
+		   right shift by 8/16/24 bits of a relocatable address then
+		   the user wants the higher order byte. set the R_MSB
+		   for the expression */
+		if (c != '>' && c != '[')
+			abscheck(esp);
+		abscheck(re);
+		switch (c) {
+		/*
+		 * The (int) /, %, and >> operations
+		 * are truncated to a_bytes.
+		 */
+		case '*':
+			ae *= ar;
+			break;
+
+		case '/':
+			if (ar == 0) {
+				ae = 0;
+				if (re_is_abs && ignrerr) {
+					ignrerr = 0;
+					err('z');
+					ignrerr = 1;
+				} else {
+					err('z');
+				}
+			} else {
+				ae /= ar;
+			}
+			break;
+
+		case '&':
+			ae &= ar;
+			break;
+
+		case '|':
+			ae |= ar;
+			break;
+
+		case '%':
+			if (ar == 0) {
+				ae = 0;
+				if (re_is_abs && ignrerr) {
+					ignrerr = 0;
+					err('z');
+					ignrerr = 1;
+				} else {
+					err('z');
+				}
+			} else {
+				ae %= ar;
+			}
+			break;
+
+		case '^':
+			ae ^= ar;
+			break;
+
+		case '<':
+			ae <<= ar;
+			break;
+
+		case '>':
+			/* SD change here */
+			/* if the left is a relative address &
+			   the right side is 8/16/24 then */
+			if (esp->e_base.e_ap && ar == 8) {
+				esp->e_rlcf |= R_MSB;
+				break;
+			}
+			else if (esp->e_base.e_ap && ar == 16) {
+				esp->e_rlcf |= R_HIB;
+				break;
+			}
+			else if (esp->e_base.e_ap && ar == 24) {
+				esp->e_rlcf |= R_MSB | R_HIB;
+				break;
+			}
+			/* else continue with the normal processing */
+			abscheck(esp);
+			ae >>= ar;
+			break;
+
+		case '[':
+			if (is_sdas() && is_sdas_target_8051_like()) {
+				/* MB added [ for bit access in bdata */
+				if (getnb() != ']')
+					qerr();
+
+				/* if the left is a relative address then */
+				if (esp->e_base.e_ap) {
+					ae |= (ar | 0x80) << 8;
+					break;
+				}
+				else if ((ae & 0x87) == 0x80) {
+					ae |= ar;
+					break;
+				}
+			}
+			/* fall through */
+
+		default:
+			qerr();
+			break;
+		}
+	}
+	esp->e_addr = rngchk(ae);
+}
+
+ /*)Function	a_uint	absexpr()
+ *
+ *	The function absexpr() evaluates an expression, verifies it
+ *	is absolute (i.e. not position dependent or relocatable), and
+ *	returns its value.
+ *
+ *	local variables:
+ *		expr	e		expr structure
+ *
+ *	global variables:
+ *		none
+ *
+ *	functions called:
+ *		void	abscheck()	asexpr.c
+ *		void	clrexpr()	asexpr.c
+ *		void	expr()		asexpr.c
+ *
+ *	side effects:
+ *		If the expression is not absolute then
+ *		a 'r' error is reported.
+ */
+
+a_uint
+absexpr(void)
+{
+	struct expr e;
+
+	clrexpr(&e);
+	expr(&e);
+	abscheck(&e);
+	return (e.e_addr);
+}
+
+/*)Function	void	term(esp)
+ *
+ *		expr *	esp		pointer to an expr structure
+ *
+ *	The function term() evaluates a single constant
+ *	or symbol value prefaced by any unary operator
+ *	( +, -, ~, ', ", >, or < ).  This routine is also
+ *	responsible for setting the relocation type to symbol
+ *	based (e.flag != 0) on global references.
+ *
+ *	Notes about the arithmetic:
+ *		The coding emulates N-Bit unsigned
+ *		arithmetic operations.  This allows
+ *		program compilation without regard to the
+ *		intrinsic integer length of the host
+ *		machine.
+ *
+ *	local variables:
+ *		int	c		current character
+ *		char	id[]		symbol name
+ *		char *	jp		pointer to assembler-source text
+ *		a_uint	n		constant evaluation running sum
+ *		int	r		current evaluation radix
+ *		sym *	sp		pointer to a sym structure
+ *		tsym *	tp		pointer to a tsym structure
+ *		int	v		current digit evaluation
+ *
+ *	global variables:
+ *		char	ctype[]		array of character types, one per
+ *					ASCII character
+ *		int	expr_radix	internal expression radix
+ *		sym *	symp		pointer to a symbol structure
+ *
+ *	functions called:
+ *		void	abscheck()	asexpr.c
+ *		int	digit()		asexpr.c
+ *		void	err()		assubr.c
+ *		void	expr()		asexpr.c
+ *		int	is_abs()	asexpr.c
+ *		int	get()		aslex.c
+ *		void	getid()		aslex.c
+ *		int	getmap()	aslex.c
+ *		int	getnb()		aslex.c
+ *		sym *	lookup()	assym.c
+ *		void	qerr()		assubr.c
+ *		void	unget()		aslex.c
+ *
+ *	side effects:
+ *		An arithmetic term is evaluated, a symbol structure
+ *		may be created, term evaluation may be terminated
+ *		by a 'q' error.
+ */
+
+void
+term(struct expr *esp)
+{
+	int c, d;
+	const char *jp;
+	char id[NCPS];
+	struct sym  *sp;
+	struct tsym *tp;
+	int r;
+	a_uint n;
+
+	r = expr_radix;
+	c = getnb();
+	/*
+	 * Discard the unary '+' at this point and
+	 * also any reference to numerical arguments
+	 * associated with the '#' prefix.
+	 */
+	while (c == '+' || c == '#') { c = getnb(); }
+
+	/*
+	 * Evaluate all binary operators
+	 * by recursively calling exprx().
+	 */
+	if (c == LFTERM) {
+		exprx(esp, 0);
+		if (getnb() != RTTERM)
+			qerr();
+		return;
+	}
+	unget(c);
+
+	/*
+	 * If mchterm_ptr != NULL then a call to
+	 * the machine specific 'mchterm()' function
+	 * is made.  If the argument is processed
+	 * the return value is non zero and the
+	 * argument's value is returned in esp.
+  	 * If the argument is not used then a zero
+	 * is returned and the normal 'term()'
+	 * processing continues.
+	 */
+	if (*mchterm_ptr && ((*mchterm_ptr)(esp))) {
+		return;
+	}
+
+	c = getnb();
+	if (c == '-') {
+		exprx(esp, 100);
+		abscheck(esp);
+		esp->e_addr = ~esp->e_addr + 1;
+		return;
+	}
+	if (c == '~') {
+		exprx(esp, 100);
+		abscheck(esp);
+		esp->e_addr = ~esp->e_addr;
+		return;
+	}
+	if (c == '\'') {
+		esp->e_mode = S_USER;
+		esp->e_addr = getmap(-1)&0377;
+		/* MB: accept a closing ' */
+		c = get();
+		if (c != '\'')
+			unget(c);
+		return;
+	}
+	if (c == '\"') {
+		esp->e_mode = S_USER;
+		if ((int) hilo) {
+			esp->e_addr  = (getmap(-1)&0377)<<8;
+			esp->e_addr |= (getmap(-1)&0377);
+		} else {
+			esp->e_addr  = (getmap(-1)&0377);
+			esp->e_addr |= (getmap(-1)&0377)<<8;
+		}
+		/* MB: accept a closing " */
+		c = get();
+		if (c != '\"')
+			unget(c);
+		return;
+	}
+	if (c == '>' || c == '<') {
+		if (is_sdas_target_pdk()) {
+			waddrmode = 1;
+		}
+		exprx(esp, 100);
+	if (is_sdas_target_pdk()) {
+			waddrmode = 0;
+		}
+		if (is_abs (esp)) {
+			/*
+			 * evaluate byte selection directly
+			 */
+			if (c == '>')
+				esp->e_addr >>= 8;
+			esp->e_addr &= 0377;
+			return;
+		} else {
+			/*
+			 * let linker perform byte selection
+			 */
+			esp->e_rlcf |= R_BYTX;
+			if (c == '>')
+				esp->e_rlcf |= R_MSB;
+			return;
+		}
+	}
+	/*
+	 * Evaluate digit sequences as reusable
+	 * symbols if followed by a '$' or as constants.
+	 */
+	if (ctype[c] & DIGIT) {
+		esp->e_mode = S_USER;
+		jp = ip;
+		while (ctype[*jp & 0x007F] & RAD10) {
+			jp++;
+		}
+		if (*jp == '$') {
+			n = 0;
+			while ((d = digit(c, 10)) >= 0) {
+				n = 10*n + d;
+				c = get();
+			}
+			n = rngchk(n);
+			tp = symp->s_tsym;
+			while (tp) {
+				if (n == tp->t_num) {
+					esp->e_base.e_ap = tp->t_area;
+					esp->e_addr = tp->t_addr;
+					return;
+				}
+				tp = tp->t_lnk;
+			}
+			err('u');
+			return;
+		}
+		if (c == '0') {
+			c = get();
+			switch (c) {
+			case 'b':
+			case 'B':
+				r = 2;
+				c = get();
+				break;
+			case 'o':
+			case 'O':
+			case 'q':
+			case 'Q':
+				r = 8;
+				c = get();
+				break;
+			case 'd':
+			case 'D':
+				r = 10;
+				c = get();
+				break;
+			case 'h':
+			case 'H':
+			case 'x':
+			case 'X':
+				r = 16;
+				c = get();
+				break;
+			default:
+				break;
+			}
+		}
+		n = 0;
+		while ((d = digit(c, r)) >= 0) {
+			n = r*n + d;
+			c = get();
+		}
+		unget(c);
+		if (is_sdas_target_pdk() && waddrmode) {
+			n *= 2;
+		}
+		esp->e_addr = rngchk(n);
+		return;
+	}
+	/*
+	 * Evaluate '$' sequences as a temporary radix
+	 * if followed by a '%', '&', '#', or '$'.
+	 */
+	if (c == '$') {
+		c = get();
+		if (c == '%' || c == '&' || c == '#' || c == '$') {
+			switch (c) {
+			case '%':
+				r = 2;
+				break;
+			case '&':
+				r = 8;
+				break;
+			case '#':
+				r = 10;
+				break;
+			case '$':
+				r = 16;
+				break;
+			default:
+				break;
+			}
+			c = get();
+			n = 0;
+			while ((d = digit(c, r)) >= 0) {
+				n = r*n + d;
+				c = get();
+			}
+			unget(c);
+			esp->e_mode = S_USER;
+			esp->e_addr = rngchk(n);
+			return;
+		}
+		unget(c);
+		c = '$';
+	}
+	/*
+	 * Evaluate Symbols and Labels
+	 */
+	if (ctype[c] & LETTER) {
+		getid(id, c);
+		esp->e_mode = S_USER;
+		sp = lookup(id);
+		/* Handle if the symbol or label is not yet defined.
+
+		   Also leave unevaluated if it's a global with an assigned value
+		   and the don't resolve global symbol assigns flag is set.
+		   This allows the value to get resolved at link time instead
+		   of during compile time. */
+		if ((sp->s_type == S_NEW) || ((sp->s_flag & S_GBL) && (sp->s_flag & S_ASG) && (nflag))) {
+			esp->e_addr = 0;
+			/*
+			 * Flag the expression symbol as external if it's global
+			 */
+			if (sp->s_flag&S_GBL) {
+				esp->e_flag = 1;
+				esp->e_base.e_sp = sp;
+				return;
+			}
+			err('u');
+		} else {
+			esp->e_mode = sp->s_type;
+			esp->e_addr = sp->s_addr;
+			esp->e_base.e_ap = sp->s_area;
+		}
+		return;
+	}
+	/*
+	 * Else not a term.
+	 */
+	qerr();
+}
+
+/*)Function	int	digit(c, r)
+ *
+ *		int	c		digit character
+ *		int	r		current radix
+ *
+ *	The function digit() returns the value of c
+ *	in the current radix r.  If the c value is not
+ *	a number of the current radix then a -1 is returned.
+ *
+ *	local variables:
+ *		none
+ *
+ *	global variables:
+ *		char	ctype[]		array of character types, one per
+ *					ASCII character
+ *
+ *	functions called:
+ *		none
+ *
+ *	side effects:
+ *		none
+ */
+
+int
+digit(int c, int r)
+{
+	if (r == 16) {
+		if (ctype[c] & RAD16) {
+			if (c >= 'A' && c <= 'F')
+				return (c - 'A' + 10);
+			if (c >= 'a' && c <= 'f')
+				return (c - 'a' + 10);
+			return (c - '0');
+		}
+	} else
+	if (r == 10) {
+		if (ctype[c] & RAD10)
+			return (c - '0');
+	} else
+	if (r == 8) {
+		if (ctype[c] & RAD8)
+			return (c - '0');
+	} else
+	if (r == 2) {
+		if (ctype[c] & RAD2)
+			return (c - '0');
+	}
+	if (ctype[c] & RAD16) {
+		err('k');
+	}
+	return (-1);
+}
+
+/*)Function	int	is_digit(c, r)
+ *
+ *		int	c		digit character
+ *		int	r		current radix
+ *
+ *	The function is_digit() returns 1 if c is
+ *	in the current radix r.  If the c value is not
+ *	a number of the current radix then a 0 is returned.
+ *
+ *	local variables:
+ *		none
+ *
+ *	global variables:
+ *		char	ctype[]		array of character types, one per
+ *					ASCII character
+ *
+ *	functions called:
+ *		none
+ *
+ *	side effects:
+ *		none
+ */
+
+int
+is_digit(int c, int r)
+{
+	if ((r == 16) && (ctype[c] & RAD16)) return(1);
+	if ((r == 10) && (ctype[c] & RAD10)) return(1);
+	if ((r ==  8) && (ctype[c] & RAD8 )) return(1);
+	if ((r ==  2) && (ctype[c] & RAD2 )) return(1);
+	return(0);
+}
+
+/*)Function	void	abscheck(esp)
+ *
+ *		expr *	esp		pointer to an expr structure
+ *
+ *	The function abscheck() tests the evaluation of an
+ *	expression to verify it is absolute.  If the evaluation
+ *	is relocatable then an 'r' error is noted and the expression
+ *	made absolute.
+ *
+ *	Note:	The area type (i.e. ABS) is not checked because
+ *		the linker can be told to explicitly relocate an
+ *		absolute area.
+ *
+ *	local variables:
+ *		none
+ *
+ *	global variables:
+ *		none
+ *
+ *	functions called:
+ *		void	rerr()		assubr.c
+ *
+ *	side effects:
+ *		The expression may be changed to absolute and the
+ *		'r' error invoked.
+ */
+
+void
+abscheck(struct expr *esp)
+{
+	if (esp->e_flag || esp->e_base.e_ap) {
+		esp->e_flag = 0;
+		esp->e_base.e_ap = NULL;
+		rerr();
+	}
+}
+
+/*)Function	int	is_abs(esp)
+ *
+ *		expr *	esp		pointer to an expr structure
+ *
+ *	The function is_abs() tests the evaluation of an
+ *	expression to verify it is absolute.  If the evaluation
+ *	is absolute then 1 is returned, else 0 is returned.
+ *
+ *	Note:	The area type (i.e. ABS) is not checked because
+ *		the linker can be told to explicitly relocate an
+ *		absolute area.
+ *
+ *	local variables:
+ *		none
+ *
+ *	global variables:
+ *		none
+ *
+ *	functions called:
+ *		none
+ *
+ *	side effects:
+ *		none
+ */
+
+int
+is_abs(struct expr *esp)
+{
+	if (esp->e_flag || esp->e_base.e_ap) {
+		return(0);
+	}
+	return(1);
+}
+
+/*)Function	int	oprio(c)
+ *
+ *		int	c		operator character
+ *
+ *	The function oprio() returns a relative priority
+ *	for all valid unary and binary operators.
+ *
+ *	local variables:
+ *		none
+ *
+ *	global variables:
+ *		none
+ *
+ *	functions called:
+ *		none
+ *
+ *	side effects:
+ *		none
+ */
+
+int
+oprio(int c)
+{
+	if (c == '*' || c == '/' || c == '%')
+		return (10);
+	if (c == '+' || c == '-')
+		return (7);
+	if (c == '<' || c == '>')
+		return (5);
+	if (c == '^')
+		return (4);
+	if (c == '&')
+		return (3);
+	if (c == '|')
+		return (1);
+	if (is_sdas() && is_sdas_target_8051_like() && c == '[')
+		return (12);
+	return (0);
+}
+
+/*)Function	void	clrexpr(esp)
+ *
+ *		expr *	esp		pointer to expression structure
+ *
+ *	The function clrexpr() clears the expression structure.
+ *
+ *	local variables:
+ *		none
+ *
+ *	global variables:
+ *		none
+ *
+ *	functions called:
+ *		none
+ *
+ *	side effects:
+ *		expression structure cleared.
+ */
+
+void
+clrexpr(struct expr *esp)
+{
+	esp->e_mode = 0;
+	esp->e_flag = 0;
+	esp->e_addr = 0;
+	esp->e_base.e_ap = NULL;
+	esp->e_rlcf = 0;
+}
+
+/*)Function	a_uint	rngchk(n)
+ *
+ *		a_uint	n		a signed /unsigned value
+ *
+ *	The function rngchk() verifies that the
+ *	value of n is a signed or unsigned value
+ *	within the range of the current exprmasks()
+ *	settings and returns the value masked to
+ *	the current exprmasks() settings.
+ *
+ *	local variables:
+ *		none
+ *
+ *	global variables:
+ *		a_uint	a_mask		Address mask
+ *		int	vflag		Enable flag
+ *		a_aint	v_mask		Value mask
+ *
+ *	functions called:
+ *		void	err()		assubr.c
+ *
+ *	side effects:
+ *		a 'v' error message may be generated.
+ *
+ *	Note:
+ *		When the default arithmetic size is the
+ *		same as the default sizeof(int) then the
+ *		arithmetic overflow cannot be determined.
+ *		This ambiguity is caused by the inability
+ *		to distinguish signed and unsigned values
+ *		at the instrinsic sizeof(int) size.
+ */
+
+a_uint
+rngchk(a_uint n)
+{
+	if (vflag) {
+		if ((n & ~a_mask) && ((n & ~a_mask) != ~a_mask)) {
+			err('v');
+		}
+	}
+	return((n & s_mask) ? (n | ~v_mask) : (n & v_mask));
+}
+
+/*)Function	void	exprmasks(n)
+ *
+ *		int	n		T Line Bytes in Address
+ *
+ *	The function exprmasks() configures the assembler
+ *	for 16, 24, or 32-Bit Data/Addresses.
+ *
+ *	local variables:
+ *		none
+ *
+ *	global variables:
+ *		int	a_bytes		T Line Bytes in Address
+ *		a_uint	a_mask		Address mask
+ *		a_uint	s_mask		Sign mask
+ *		a_uint	v_mask		Value mask
+ *
+ *	functions called:
+ *		none
+ *
+ *	side effects:
+ *		The arithmetic precision parameters are set.
+ */
+
+void
+exprmasks(int n)
+{
+	a_bytes = n;
+
+#ifdef	LONGINT
+	switch(a_bytes) {
+	default:
+		a_bytes = 2;
+	case 2:
+		a_mask = (a_uint) 0x0000FFFFl;
+		s_mask = (a_uint) 0x00008000l;
+		v_mask = (a_uint) 0x00007FFFl;
+		break;
+
+	case 3:
+		a_mask = (a_uint) 0x00FFFFFFl;
+		s_mask = (a_uint) 0x00800000l;
+		v_mask = (a_uint) 0x007FFFFFl;
+		break;
+
+	case 4:
+		a_mask = (a_uint) 0xFFFFFFFFl;
+		s_mask = (a_uint) 0x80000000l;
+		v_mask = (a_uint) 0x7FFFFFFFl;
+		break;
+	}
+#else
+	switch(a_bytes) {
+	default:
+		a_bytes = 2;
+	case 2:
+		a_mask = (a_uint) 0x0000FFFF;
+		s_mask = (a_uint) 0x00008000;
+		v_mask = (a_uint) 0x00007FFF;
+		break;
+
+	case 3:
+		a_mask = (a_uint) 0x00FFFFFF;
+		s_mask = (a_uint) 0x00800000;
+		v_mask = (a_uint) 0x007FFFFF;
+		break;
+
+	case 4:
+		a_mask = (a_uint) 0xFFFFFFFF;
+		s_mask = (a_uint) 0x80000000;
+		v_mask = (a_uint) 0x7FFFFFFF;
+		break;
+	}
+#endif
+}
+
+

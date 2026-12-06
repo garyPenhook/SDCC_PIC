@@ -1,0 +1,609 @@
+#
+#
+#
+
+VERSION         = @VERSION@
+VERSIONHI       = @VERSIONHI@
+VERSIONLO       = @VERSIONLO@
+VERSIONP        = @VERSIONP@
+
+SHELL           = /bin/sh
+INSTALL         = @INSTALL@
+CP              = @CP@
+
+LIB_TYPE        = @LIB_TYPE@
+
+ifeq ($(shell uname -s),Linux)
+CP_U    = $(CP) -u
+else
+CP_U    = $(CP)
+endif
+
+top_builddir    = @top_builddir@
+abs_top_builddir= @abs_top_builddir@
+top_srcdir      = @top_srcdir@
+VPATH           = @srcdir@
+srcdir          = @srcdir@
+INCDIR          = $(top_srcdir)/device/include
+ifndef PORTINCDIR
+PORTINCDIR      = $(INCDIR)/mcs51
+endif
+
+CC              = $(top_builddir)/bin/sdcc
+# The predefined macros reflect what SDCC predefines (so we don't get any errors when generating Makefile.dep).
+CPP             = $(top_builddir)/bin/sdcpp -D__STDC_ISO_10646__=201409L
+SDAR            = $(abs_top_builddir)/bin/sdar
+
+prefix          = @prefix@
+exec_prefix     = @exec_prefix@
+bindir          = @bindir@
+libdir          = @libdir@
+datadir         = @datadir@
+datarootdir     = @datarootdir@
+includedir      = @includedir@
+mandir          = @mandir@
+man1dir         = $(mandir)/man1
+man2dir         = $(mandir)/man2
+infodir         = @infodir@
+
+lib_dir_suffix  = @lib_dir_suffix@
+
+sdcc_libdir     = $(DESTDIR)$(datadir)/$(lib_dir_suffix)
+
+CPPFLAGS        = -I$(INCDIR) -I$(PORTINCDIR)
+CFLAGS          = $(MODELFLAGS) --nostdinc --std-c23
+
+BUILDDIR        = build
+# Default
+PORT            = z80
+ifndef PORTDIR
+PORTDIR         = $(BUILDDIR)/$(PORT)
+endif
+
+OPT_DISABLE_DS390    = @OPT_DISABLE_DS390@
+OPT_DISABLE_DS400    = @OPT_DISABLE_DS400@
+OPT_DISABLE_HC08     = @OPT_DISABLE_HC08@
+OPT_DISABLE_S08      = @OPT_DISABLE_S08@
+OPT_DISABLE_MCS51    = @OPT_DISABLE_MCS51@
+OPT_DISABLE_PIC14    = @OPT_DISABLE_PIC14@
+OPT_DISABLE_PIC16    = @OPT_DISABLE_PIC16@
+OPT_DISABLE_Z80      = @OPT_DISABLE_Z80@
+OPT_DISABLE_Z180     = @OPT_DISABLE_Z180@
+OPT_DISABLE_EZ80     = @OPT_DISABLE_EZ80@
+OPT_DISABLE_Z80N     = @OPT_DISABLE_Z80N@
+OPT_DISABLE_R2K      = @OPT_DISABLE_R2K@
+OPT_DISABLE_R2KA     = @OPT_DISABLE_R2KA@
+OPT_DISABLE_R3KA     = @OPT_DISABLE_R3KA@
+OPT_DISABLE_R4K      = @OPT_DISABLE_R4K@
+OPT_DISABLE_R5K      = @OPT_DISABLE_R5K@
+OPT_DISABLE_R6K      = @OPT_DISABLE_R6K@
+OPT_DISABLE_TLCS90   = @OPT_DISABLE_TLCS90@
+OPT_DISABLE_SM83     = @OPT_DISABLE_SM83@
+OPT_DISABLE_R800     = @OPT_DISABLE_R800@
+OPT_DISABLE_STM8     = @OPT_DISABLE_STM8@
+OPT_DISABLE_PDK13    = @OPT_DISABLE_PDK13@
+OPT_DISABLE_PDK14    = @OPT_DISABLE_PDK14@
+OPT_DISABLE_PDK15    = @OPT_DISABLE_PDK15@
+OPT_DISABLE_MOS6502  = @OPT_DISABLE_MOS6502@
+OPT_DISABLE_MOS65C02 = @OPT_DISABLE_MOS65C02@
+OPT_DISABLE_HUC6280  = @OPT_DISABLE_HUC6280@
+OPT_DISABLE_F8       = @OPT_DISABLE_F8@
+OPT_DISABLE_F8L      = @OPT_DISABLE_F8L@
+
+OEXT            = .rel
+
+include $(srcdir)/ports.mk
+
+ifeq ($(OPT_DISABLE_DS390), 0)
+TARGETS        += model-ds390
+endif
+
+ifeq ($(OPT_DISABLE_DS400), 0)
+TARGETS        += model-ds400
+endif
+
+ifeq ($(OPT_DISABLE_HC08), 0)
+TARGETS        += model-hc08
+endif
+
+ifeq ($(OPT_DISABLE_S08), 0)
+TARGETS        += model-s08
+TARGETS        += model-s08-stack-auto
+endif
+
+ifeq ($(OPT_DISABLE_MOS6502), 0)
+TARGETS        += model-mos6502
+TARGETS        += model-mos6502-stack-auto
+endif
+
+ifeq ($(OPT_DISABLE_MOS65C02), 0)
+TARGETS        += model-mos65c02
+TARGETS        += model-mos65c02-stack-auto
+endif
+
+ifeq ($(OPT_DISABLE_HUC6280), 0)
+TARGETS        += model-huc6280
+endif
+
+ifeq ($(OPT_DISABLE_MCS51), 0)
+#TARGETS        += models small-mcs51-stack-auto large-mcs51-stack-auto
+TARGETS		+= model-mcs51-small
+TARGETS		+= model-mcs51-medium
+TARGETS		+= model-mcs51-large
+TARGETS		+= model-mcs51-huge
+TARGETS		+= model-mcs51-small-stack-auto
+TARGETS		+= model-mcs51-large-stack-auto
+endif
+
+ifeq ($(OPT_DISABLE_PIC14), 0)
+TARGETS        += model-pic14
+endif
+
+ifeq ($(OPT_DISABLE_PIC16), 0)
+TARGETS        += model-pic16
+endif
+
+ifeq ($(OPT_DISABLE_Z80), 0)
+TARGETS        += model-z80
+endif
+
+ifeq ($(OPT_DISABLE_Z180), 0)
+TARGETS        += model-z180
+endif
+
+ifeq ($(OPT_DISABLE_EZ80), 0)
+TARGETS        += model-ez80
+endif
+
+ifeq ($(OPT_DISABLE_Z80N), 0)
+TARGETS        += model-z80n
+endif
+
+ifeq ($(OPT_DISABLE_R2K), 0)
+TARGETS        += model-r2k-small
+endif
+
+ifeq ($(OPT_DISABLE_R2KA), 0)
+TARGETS        += model-r2ka-small
+endif
+
+ifeq ($(OPT_DISABLE_R3KA), 0)
+TARGETS        += model-r3ka-small
+endif
+
+ifeq ($(OPT_DISABLE_R4K), 0)
+TARGETS        += model-r4k-small
+endif
+
+ifeq ($(OPT_DISABLE_R5K), 0)
+TARGETS        += model-r5k-small
+endif
+
+ifeq ($(OPT_DISABLE_R6K), 0)
+TARGETS        += model-r6k-small
+endif
+
+ifeq ($(OPT_DISABLE_TLCS90), 0)
+TARGETS        += model-tlcs90
+endif
+
+ifeq ($(OPT_DISABLE_SM83), 0)
+TARGETS        += model-sm83
+endif
+
+ifeq ($(OPT_DISABLE_R800), 0)
+TARGETS        += model-r800
+endif
+
+ifeq ($(OPT_DISABLE_STM8), 0)
+TARGETS        += model-stm8-medium
+TARGETS        += model-stm8-large
+endif
+
+ifeq ($(OPT_DISABLE_PDK13), 0)
+TARGETS        += model-pdk13
+endif
+
+ifeq ($(OPT_DISABLE_PDK14), 0)
+TARGETS        += model-pdk14
+endif
+
+ifeq ($(OPT_DISABLE_PDK15), 0)
+TARGETS        += model-pdk15
+TARGETS        += model-pdk15-stack-auto
+endif
+
+ifeq ($(OPT_DISABLE_F8), 0)
+TARGETS        += model-f8
+endif
+
+ifeq ($(OPT_DISABLE_F8L), 0)
+TARGETS        += model-f8l
+endif
+
+# Compiling entire program or any subproject
+# ------------------------------------------
+all:
+	$(MAKE) checkconf
+ifneq ($(TARGETS), )
+	$(MAKE) $(TARGETS)
+endif
+
+objects:
+	$(MAKE) build-dir
+	$(MAKE) port-specific-objects
+	$(MAKE) clean_intermediate
+
+objects-mcs51:
+	$(MAKE) build-dir
+	$(MAKE) $(OBJECTS)
+	$(MAKE) port-specific-objects
+	$(MAKE) $(LIB_FILES)
+	$(MAKE) clean_intermediate
+
+objects-pic14:
+	$(MAKE) build-dir
+	$(MAKE) port-specific-objects-pic14
+	$(MAKE) clean_intermediate-pic14
+
+objects-pic16:
+	$(MAKE) build-dir
+	$(MAKE) port-specific-objects-pic16
+	$(MAKE) clean_intermediate-pic
+
+# these 3 can call the makefiles automatically
+# not currently used
+model-mcs51:
+	if grep '^mcs51$$' $(top_builddir)/ports.build > /dev/null; then \
+	  for model in $(MODELS); do \
+	    $(MAKE) MODELFLAGS="--model-$$model" PORT=$$model PORTINCDIR=$(INCDIR)/mcs51 objects-mcs51 || exit 1; \
+	  done \
+	fi
+
+model-mcs51-stack-auto:
+	if grep '^mcs51$$' $(top_builddir)/ports.build > /dev/null; then \
+	  for model in $(MODELS); do \
+	    mkdir -p $${model}-stack-auto; cp $${model}/Makefile $${model}-stack-auto; \
+	    $(MAKE) MODELFLAGS="--model-$$model --stack-auto" PORT=$${model}-stack-auto PORTDIR=$(BUILDDIR)/$${model}-stack-auto PORTINCDIR=$(INCDIR)/mcs51 objects-mcs51 || exit 1; \
+	  done \
+	fi
+
+model-mcs51-xstack-auto:
+	if grep '^mcs51$$' $(top_builddir)/ports.build > /dev/null; then \
+	  for model in $(MODELS); do \
+	    mkdir -p $${model}-xstack-auto; cp $${model}/Makefile $${model}-xstack-auto; \
+	    $(MAKE) MODELFLAGS="--model-$$model --stack-auto --xstack" PORT=$${model}-xstack-auto PORTDIR=$(BUILDDIR)/$${model}-xstack-auto PORTINCDIR=$(INCDIR)/mcs51-mcs51 objects || exit 1; \
+	  done \
+	fi
+
+model-mcs51-small:
+	if grep '^mcs51$$' $(top_builddir)/ports.build > /dev/null; then \
+	  $(MAKE) MODELFLAGS="-mmcs51 --model-small" PORT=mcs51-small objects || exit 1; \
+	fi
+
+model-mcs51-medium:
+	if grep '^mcs51$$' $(top_builddir)/ports.build > /dev/null; then \
+	  $(MAKE) MODELFLAGS="-mmcs51 --model-medium" PORT=mcs51-medium objects || exit 1; \
+	fi
+
+model-mcs51-large:
+	if grep '^mcs51$$' $(top_builddir)/ports.build > /dev/null; then \
+	  $(MAKE) MODELFLAGS="-mmcs51 --model-large" PORT=mcs51-large objects || exit 1; \
+	fi
+
+model-mcs51-huge:
+	if grep '^mcs51$$' $(top_builddir)/ports.build > /dev/null; then \
+	  $(MAKE) MODELFLAGS="-mmcs51 --model-huge" PORT=mcs51-huge objects || exit 1; \
+	fi
+
+model-mcs51-small-stack-auto:
+	if grep '^mcs51$$' $(top_builddir)/ports.build > /dev/null; then \
+	  $(MAKE) MODELFLAGS="-mmcs51 --model-small --stack-auto" PORT=mcs51-small-stack-auto objects || exit 1; \
+	fi
+
+model-mcs51-large-stack-auto:
+	if grep '^mcs51$$' $(top_builddir)/ports.build > /dev/null; then \
+	  $(MAKE) MODELFLAGS="-mmcs51 --model-large --stack-auto" PORT=mcs51-large-stack-auto objects || exit 1; \
+	fi
+
+model-mcs51-small-xstack-auto:
+	if grep '^mcs51$$' $(top_builddir)/ports.build > /dev/null; then \
+	  $(MAKE) MODELFLAGS="-mmcs51 --model-small --stack-auto --xstack" PORT=mcs51-small-xstack-auto objects || exit 1; \
+	fi
+
+model-ds390:
+	if grep '^ds390$$' $(top_builddir)/ports.build > /dev/null; then \
+	  $(MAKE) MODELFLAGS="-mds390" PORT=ds390 objects || exit 1; \
+	fi
+
+model-ds400:
+	if grep '^ds390$$' $(top_builddir)/ports.build > /dev/null; then \
+	  $(MAKE) MODELFLAGS="-mds400" PORT=ds400 objects || exit 1; \
+	fi
+
+model-z80:
+	if grep '^z80$$' $(top_builddir)/ports.build > /dev/null; then \
+	  $(MAKE) MODELFLAGS="-mz80" PORT=z80 objects OEXT=.o || exit 1; \
+	fi
+
+model-z180:
+	if grep '^z80$$' $(top_builddir)/ports.build > /dev/null; then \
+	  $(MAKE) MODELFLAGS="-mz180" PORT=z180 objects OEXT=.o || exit 1; \
+	fi
+
+model-ez80:
+	if grep '^z80$$' $(top_builddir)/ports.build > /dev/null; then \
+	  $(MAKE) MODELFLAGS="-mez80" PORT=ez80 objects OEXT=.o || exit 1; \
+	fi
+
+model-z80n:
+	if grep '^z80$$' $(top_builddir)/ports.build > /dev/null; then \
+	  $(MAKE) MODELFLAGS="-mz80n" PORT=z80n objects OEXT=.o || exit 1; \
+	fi
+
+model-r2k-small:
+	if grep '^z80$$' $(top_builddir)/ports.build > /dev/null; then \
+	  $(MAKE) MODELFLAGS="-mr2k" PORT=r2k-small objects OEXT=.o || exit 1; \
+	fi
+
+model-r2ka-small:
+	if grep '^z80$$' $(top_builddir)/ports.build > /dev/null; then \
+	  $(MAKE) MODELFLAGS="-mr2ka" PORT=r2ka-small objects OEXT=.o || exit 1; \
+	fi
+
+model-r3ka-small:
+	if grep '^z80$$' $(top_builddir)/ports.build > /dev/null; then \
+	  $(MAKE) MODELFLAGS="-mr3ka" PORT=r3ka-small objects OEXT=.o || exit 1; \
+	fi
+
+model-r4k-small:
+	if grep '^z80$$' $(top_builddir)/ports.build > /dev/null; then \
+	  $(MAKE) MODELFLAGS="-mr4k" PORT=r4k-small objects OEXT=.o || exit 1; \
+	fi
+
+model-r5k-small:
+	if grep '^z80$$' $(top_builddir)/ports.build > /dev/null; then \
+	  $(MAKE) MODELFLAGS="-mr5k" PORT=r5k-small objects OEXT=.o || exit 1; \
+	fi
+
+model-r6k-small:
+	if grep '^z80$$' $(top_builddir)/ports.build > /dev/null; then \
+	  $(MAKE) MODELFLAGS="-mr6k" PORT=r6k-small objects OEXT=.o || exit 1; \
+	fi
+
+model-tlcs90:
+	if grep '^z80$$' $(top_builddir)/ports.build > /dev/null; then \
+	  $(MAKE) MODELFLAGS="-mtlcs90" PORT=tlcs90 objects OEXT=.o || exit 1; \
+	fi
+
+model-sm83:
+	if grep '^z80$$' $(top_builddir)/ports.build > /dev/null; then \
+	  $(MAKE) MODELFLAGS="-msm83" PORT=sm83 objects OEXT=.o || exit 1; \
+	fi
+
+model-r800:
+	if grep '^z80$$' $(top_builddir)/ports.build > /dev/null; then \
+	  $(MAKE) MODELFLAGS="-mr800" PORT=r800 objects OEXT=.o || exit 1; \
+	fi
+
+model-hc08:
+	if grep '^hc08$$' $(top_builddir)/ports.build > /dev/null; then \
+	  $(MAKE) MODELFLAGS="-mhc08" PORT=hc08 objects || exit 1; \
+	fi
+
+model-s08:
+	if grep '^hc08$$' $(top_builddir)/ports.build > /dev/null; then \
+	  $(MAKE) MODELFLAGS="-ms08" PORT=s08 objects || exit 1; \
+	fi
+
+model-s08-stack-auto:
+	if grep '^hc08$$' $(top_builddir)/ports.build > /dev/null; then \
+	  $(MAKE) MODELFLAGS="-ms08 --stack-auto" PORT=s08-stack-auto objects || exit 1; \
+	fi
+
+model-mos6502:
+	if grep '^mos6502$$' $(top_builddir)/ports.build > /dev/null; then \
+	  $(MAKE) MODELFLAGS="-mmos6502" PORT=mos6502 objects || exit 1; \
+	fi
+
+model-mos6502-stack-auto:
+	if grep '^mos6502$$' $(top_builddir)/ports.build > /dev/null; then \
+	  $(MAKE) MODELFLAGS="-mmos6502 --stack-auto" PORT=mos6502-stack-auto objects || exit 1; \
+	fi
+
+model-mos65c02:
+	if grep '^mos6502$$' $(top_builddir)/ports.build > /dev/null; then \
+	  $(MAKE) MODELFLAGS="-mmos65c02" PORT=mos65c02 objects || exit 1; \
+	fi
+
+model-mos65c02-stack-auto:
+	if grep '^mos6502$$' $(top_builddir)/ports.build > /dev/null; then \
+	  $(MAKE) MODELFLAGS="-mmos65c02 --stack-auto" PORT=mos65c02-stack-auto objects || exit 1; \
+	fi
+
+model-huc6280:
+	if grep '^mos6502$$' $(top_builddir)/ports.build > /dev/null; then \
+	  $(MAKE) MODELFLAGS="-mhuc6280" PORT=huc6280 objects || exit 1; \
+	fi
+
+model-stm8-medium:
+	if grep '^stm8$$' $(top_builddir)/ports.build > /dev/null; then \
+	  $(MAKE) MODELFLAGS="-mstm8" PORT=stm8-medium objects || exit 1; \
+	fi
+
+model-stm8-large:
+	if grep '^stm8$$' $(top_builddir)/ports.build > /dev/null; then \
+	  $(MAKE) MODELFLAGS="-mstm8 --model-large" PORT=stm8-large objects || exit 1; \
+	fi
+
+model-pdk13:
+	if grep '^pdk$$' $(top_builddir)/ports.build > /dev/null; then \
+	  $(MAKE) MODELFLAGS="-mpdk13" PORT=pdk13 objects || exit 1; \
+	fi
+
+model-pdk14:
+	if grep '^pdk$$' $(top_builddir)/ports.build > /dev/null; then \
+	  $(MAKE) MODELFLAGS="-mpdk14" PORT=pdk14 objects || exit 1; \
+	fi
+
+model-pdk15:
+	if grep '^pdk$$' $(top_builddir)/ports.build > /dev/null; then \
+	  $(MAKE) MODELFLAGS="-mpdk15" PORT=pdk15 objects || exit 1; \
+	fi
+
+model-pdk15-stack-auto:
+	if grep '^pdk$$' $(top_builddir)/ports.build > /dev/null; then \
+	  $(MAKE) MODELFLAGS="-mpdk15 --stack-auto" PORT=pdk15-stack-auto objects || exit 1; \
+	fi
+
+model-f8:
+	if grep '^f8$$' $(top_builddir)/ports.build > /dev/null; then \
+	  $(MAKE) MODELFLAGS="-mf8" PORT=f8 objects; \
+	fi
+
+model-f8l:
+	if grep '^f8$$' $(top_builddir)/ports.build > /dev/null; then \
+	  $(MAKE) MODELFLAGS="-mf8l" PORT=f8l objects; \
+	fi
+
+model-pic16:
+	if grep '^pic16$$' $(top_builddir)/ports.build > /dev/null; then \
+	  $(MAKE) MODELFLAGS="-mpic16" PORT=pic16 objects; \
+	fi
+
+model-pic14:
+	if grep '^pic14$$' $(top_builddir)/ports.build > /dev/null; then \
+	  $(MAKE) PORT=pic14 objects-pic14; \
+	fi
+
+build-dir:
+	$(MAKE) $(PORTDIR)
+	$(MAKE) $(PORT)
+
+$(PORTDIR):
+	mkdir -p $(PORTDIR)
+
+$(PORT):
+	mkdir -p $(PORT)
+
+port-specific-objects:
+	if [ -f $(PORT)/Makefile ]; then \
+	  $(MAKE) -C $(PORT) PORT=$(PORT) || exit 1; \
+	fi || :
+
+port-specific-objects-pic16:
+	# BUG: ignore errors
+	if [ -f $(PORT)/Makefile ]; then \
+	  $(MAKE) -C $(PORT) || exit 0; \
+	  for i in $(PORT)/*/lib*.a; do cp -f $$i $(PORTDIR)/`basename $$i .a`.lib; done; \
+	  cp -f $(PORT)/*/crt0*.o $(PORTDIR); \
+	fi || :
+
+
+port-specific-objects-pic14:
+	$(MAKE) -C $(PORT)/regular PORT=$(PORT) MODELFLAGS="-mpic14 -p16f877"
+	$(MAKE) -C $(PORT)/enhanced PORT=$(PORT) MODELFLAGS="-mpic14 -p16f1788" 
+
+
+#	if [ -f $(PORT)/Makefile ]; then \
+#	  $(MAKE) -C $(PORT) || exit 1; \
+#          find $(PORT) -name 'lib*.a' | while read i; do \
+#            cp -f "$$i" $(PORTDIR)/`basename "$$i" .a`.lib; \
+#          done; \
+#	fi || :
+
+clean_intermediate:
+	rm -f $(PORTDIR)/*.lst $(PORTDIR)/*.sym
+
+clean_intermediate-pic14:
+	rm -f $(PORTDIR)/*/*.lst $(PORTDIR)/*/*.sym
+
+clean_intermediate-pic:
+	$(MAKE) -C $(PORT) clean-intermediate
+
+# Compiling and installing everything and running test
+# ---------------------------------------------------
+install: all installdirs
+	for port in $(RELPORTS); do \
+	  if [ -d "$(BUILDDIR)/$$port" ]; then \
+	    $(CP_U) -r $(BUILDDIR)/$$port $(sdcc_libdir); \
+	    $(CP_U) -r $(srcdir)/$$port $(sdcc_libdir)/src; \
+	  fi; \
+	done
+	if ls $(BUILDDIR) | grep -q -E '(mcs51|ds390|ds400)'; then $(CP_U) -r $(srcdir)/mcs51-common $(sdcc_libdir)/src; fi
+	if ls $(BUILDDIR) | grep -q -E '(mos|huc)'; then $(CP_U) -r $(srcdir)/mos-common $(sdcc_libdir)/src; fi
+	if ls $(BUILDDIR) | grep -q -E '(^z80|z180|r800)'; then $(CP_U) -r $(srcdir)/z80-common $(sdcc_libdir)/src; fi
+	if ls $(BUILDDIR) | grep -q -E '(r[2-6]k|tlcs|ez80)'; then $(CP_U) -r $(srcdir)/rab-common $(sdcc_libdir)/src; fi
+	if ls $(BUILDDIR) | grep -q -E '(pdk)'; then $(CP_U) -r $(srcdir)/pdk-common $(sdcc_libdir)/src; fi
+	$(CP_U) $(srcdir)/*.c $(sdcc_libdir)/src
+	find $(sdcc_libdir)/src -depth \
+	    \( -name '*.rel' -o -name '*.dump*' -o -name '*.sym' -o -name '*.o' -o -name '*.lib' -o \
+	    -name '*.lst' -o -name '*.asm' -o -name '.svn' -o -name 'autom4te.cache' -o \
+	    -name 'build' -o -name 'bin' -o -name 'Makefile*' -o -name 'config*' -o \
+	    -name 'depcomp' -o -name 'missing' -o -name 'install-sh' -o \
+	    -name 'bootstrap.sh' \) \
+	    -exec rm -rf {} +
+
+
+# Deleting all the installed files
+# --------------------------------
+uninstall:
+	rm -rf $(sdcc_libdir)
+
+# Performing self-test
+# --------------------
+check:
+
+
+# Performing installation test
+# ----------------------------
+installcheck:
+
+
+# Creating installation directories
+# ---------------------------------
+installdirs:
+	for port in $(RELPORTS); do \
+	  if [ -d "$(BUILDDIR)/$$port" ]; then mkdir -p $(sdcc_libdir)/$$port; fi; \
+	done
+	mkdir -p $(sdcc_libdir)/src
+
+# Creating dependencies
+# ---------------------
+dep: Makefile.dep
+
+Makefile.dep: $(SOURCES) $(INCDIR)/*.h $(PORTINCDIR)/*.h
+	rm -f Makefile.dep
+	for i in $(filter %.c,$^); do \
+	  $(CPP) -std=c23 -M $(CPPFLAGS) $$i >$${i}.dep; \
+	  cat $${i}.dep >>Makefile.dep; \
+	  rm $${i}.dep; \
+	done
+
+ifeq "$(findstring $(MAKECMDGOALS),uninstall check installcheck installdirs checkconf \
+                                   clean distclean mostlyclean realclean)" ""
+  -include Makefile.dep
+endif
+include $(srcdir)/clean.mk
+
+# My rules
+# --------
+
+.SUFFIXES: .rel .o
+
+$(PORT)/%$(OEXT): %.c
+	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
+
+# Remaking configuration
+# ----------------------
+checkconf:
+	@if [ -f $(top_builddir)/devel ]; then\
+	  $(MAKE) -f $(srcdir)/conf.mk srcdir="$(srcdir)" top_builddir="$(top_builddir)" \
+	  freshconf;\
+	fi
+
+# End of main_in.mk/main.mk
+
+Makefile: $(srcdir)/Makefile.in
+	cd $(top_builddir); ./config.status device/lib/Makefile
+

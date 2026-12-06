@@ -1,0 +1,37 @@
+# libc/pdk15 Makefile
+
+srcdir 		= @srcdir@
+top_srcdir      = @top_srcdir@
+top_builddir 	= @top_builddir@
+abs_top_builddir = @abs_top_builddir@
+
+include $(srcdir)/../common_files.mk
+
+# user configuration
+VPATH		= $(srcdir):$(srcdir)/../pdk-common:$(std_lib_dirs)
+AS		= $(top_builddir)/bin/sdaspdk15
+PORT_CRT	=
+LIB_TYPE	= @LIB_TYPE@
+LIB		= pdk15.lib
+
+
+PORT_SDCC = $(COMMON_SDCC) \
+  $(COMMON_SDCC_LL) \
+  $(COMMON_SDCC_LL_SHIFT) \
+  _divschar \
+  _divuchar \
+  __gptrget \
+  __gptrget2 \
+  _mulschar \
+  _muluchar
+
+PORT_FLOAT = $(COMMON_FLOAT)
+
+PORT_LIBC = $(COMMON_LIBC) \
+  $(COMMON_LIBC_STRUCT_RET) \
+  __memcpy
+
+PORT_LIBM = $(COMMON_LIBM)
+
+include $(srcdir)/../library_build.mk
+
