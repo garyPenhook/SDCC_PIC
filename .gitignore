@@ -1,0 +1,5 @@
+# Source archive (its contents are in sdcc/)
+*.tar.bz2
+
+# Microchip data sheets: copyrighted, local reference only (searched via pic-docs)
+docs/*.pdf
