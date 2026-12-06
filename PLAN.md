@@ -3,7 +3,7 @@
 Base: SDCC 4.6.5 source snapshot r17356 (`sdcc-src-20261206-17356.tar.bz2`, extracted to `sdcc/`).
 Ports involved: `sdcc/src/pic14` (14-bit core, SDCC target `-mpic14`) and `sdcc/src/pic16` (PIC18, `-mpic16`).
 
-Date: 2026-12-06
+Date: 2026-12-06 (revised: backend = pic-as then sdas; manual-compatibility rule added)
 
 ---
 
@@ -93,7 +93,7 @@ Instruction-set facts (verified):
   holds `ISR address >> 2` — DS40002214G §11.3.2–11.3.3, Table 11-1 (p.114–115), §11.12 (p.125–126).
 * `INTCON0` bit 7 is `GIE/GIEH`, bit 6 `GIEL`, bit 5 `IPEN` (Q41, address 0x4D6) — DS40002214G §11.13.1 (p.127).
 * The VIC does two-level automatic context saving — DS40002214G §11.6 (p.120). (Which registers it
-  saves is not yet verified; see Phase 8.)
+  saves is not yet verified; see Phase 11.)
 * Q41 supports the extended instruction set (XINST) like legacy parts — DS40002214G §9.5.2 (p.68).
 
 ### 3.2 PIC16 enhanced mid-range (from the EDC files and DS40002343F)
@@ -128,6 +128,23 @@ Both ports emit **gpasm** syntax and link with **gplink** (gputils):
 the per-device processor table, BANKSEL/PAGESEL resolution, config-bit names and `.lkr` linker scripts.
 **gputils is not installed on this machine.** Regression tests run on **gpsim**
 (`support/regression/ports/pic16/spec.mk`, default `-p18f4620`).
+
+What *is* installed is MPLAB XC8 v4.00 with its assembler **pic-as**
+(`/opt/microchip/xc8/v4.00/pic-as/bin/pic-as`) and archiver **libr** (`/opt/microchip/xc8/v4.00/pic/bin/libr`).
+Probe results (2026-12-06, scratch tests, not yet in the repo):
+
+| Test | Result |
+|---|---|
+| PIC18F16Q41: `MOVFFL 0x1200,PORTA`, `MOVLB 40`, `LFSR 0,0x1234` | Assembles; `MOVFFL` words `0x0064 0xF800 …` |
+| PIC16F17146: `MOVLB 63`, `BANKSEL PORTA`, `BANKMASK()` | Assembles |
+| Separate assembly (`-c` → `.o`), archive with `libr r lib.lib x.o`, link `main.o lib.lib` | Works; hex is identical whether the archive is named `.a` or `.lib` |
+| Source named `.asm` (SDCC's output name) | Needs `-xassembler-with-cpp` when the file uses `#include`/cpp; works with it |
+| PIC18 data classes `COMRAM` (access RAM) and `BIGRAM` (banked), operands `,a` `,c` `,b`, `CONFIG name=value`, `ALIGN 4` | All accepted |
+| Device support | Comes from the DFP: `-mdfp=<pack>/xc8` is required (error 2103 without it) |
+
+Reference: `/opt/microchip/xc8/v4.00/docs/MPASM_to_MPLAB_XC8_PIC_Assembler_Migration_Guide.pdf`. SDCC's
+gpasm output is MPASM-style, so this guide is the conversion table for the new emitter. Also
+`MPLAB_XC8_PIC_Assembler_User_Guide.pdf` in the same folder.
 
 ### 4.3 PIC18 (`src/pic16`) assumptions that break on K/Q-class parts
 
@@ -164,81 +181,209 @@ the per-device processor table, BANKSEL/PAGESEL resolution, config-bit names and
 
 ---
 
-## 5. The key decision: assembler/linker backend (Phase 0)
+## 5. Ground rule: stay as close to the SDCC manual as possible
 
-SDCC only produces assembly. Whatever assembles and links it has to know the new parts: their processor
-IDs, 64-bank BANKSEL, `MOVFFL` encoding, 14-bit LFSR, the access-bank mapping for each class, config-bit
-names, and linker scripts.
+The user-visible interface documented in `sdcc/doc/sdccman.lyx` (chapters *The PIC14*, line 53449, and
+*The PIC16*, line 55443) is a **contract**. New behaviour is added beside it, never in place of it. The
+aim is that the manual needs additions (new devices, new subsections) and only a few rewritten
+paragraphs, all of them about the assembler/linker.
 
-| Option | What it takes | Pros | Cons |
-|---|---|---|---|
-| **A. Fork and extend gputils** (vendor it into this repo as `gputils/`) | Processor-table entries; `MOVFFL`/`MOVSFL` encodings; 6-bit MOVLB/BANKSEL; 14-bit LFSR range check; per-device access-bank mapping for the `a` bit; config tables; `.lkr` scripts. All of it generated from EDC (Phase 1). | SDCC output stays unchanged; COFF/relocatable flow and gplink already integrated; keeps a fully FOSS toolchain | gputils is a second codebase to maintain. First check what upstream already supports. |
-| **B. Target XC8's `pic-as`** (`/opt/microchip/xc8/v4.00`) | New emitter in `glue.c`/`main.c` (psect syntax, `-Wl` options), rebuild of all asm library sources | Microchip keeps device support current | Proprietary dependency; large rewrite of output and libraries; diverges from upstream SDCC |
-| **C. Both, behind an emitter abstraction** | A, then B | Flexibility | Twice the testing |
+Design rules that follow from this:
 
-**Recommendation: Option A.** Phase 0 starts by measuring what upstream gputils (latest release and
-SVN head) already supports for the parts in §1. Only those numbers decide how big Phase 1d is.
-Keep B as a fallback if the gputils fork turns out to cost more than the SDCC work itself.
+1. **`sdcc` hides the assembler and linker.** Users keep running `sdcc -mpic16 -p18f16q41 foo.c` /
+   `sdcc -mpic14 -p16f17146 …`. The driver supplies `-mcpu`, `-mdfp`, `-xassembler-with-cpp`, link
+   placement and libraries itself. No new mandatory options.
+2. **Keep every documented option, with the same meaning.** These include `-p<device>`, `-plist`/`-phelp`,
+   `--use-non-free`, `--pstack-model=`, `--pno-banksel`, `--extended`, `--obanksel=`, `--denable-peeps`,
+   `--no-optimize-goto`, `--optimize-cmp`, `--optimize-df`, `--asm=`, `--link=`, `--mplab-comp`,
+   `--preplace-udata-with=udata_acs|udata_shr|udata_ovr`, `--ivt-loc=`, `--nodefaultlibs`, `--use-crt=`,
+   `--no-crt`, `--debug-xtra`, `--debug-ralloc`, `--pcode-verbose`, `--calltree`, `--gstack`, and for PIC14
+   `--stack-loc`, `--stack-size`, `--no-pcode-opt`, `--no-extended-instructions`. Options that only made
+   sense for gpasm (`--mplab-comp`) stay accepted as no-ops.
+3. **Keep every documented pragma** (`stack`, `code`, `library` with `ignore/c/math/io/debug`, `udata`,
+   `config`) and the deprecated `__code __at(__CONFIGx)` config method. Config names for new parts come
+   from the generated tables, so `#pragma config` works the same way for them.
+4. **Keep file names and kinds:** `.asm` assembler output, `.o` objects, `.lib` libraries, `.hex` output;
+   library names `libsdcc.lib`/`libsdcce.lib`, `libm.lib`/`libme.lib` (PIC14), `libc18f.lib`, `libm18f.lib`,
+   `libio18f*.lib`, `libdebug.lib`, `pic18fxxxx.lib` (libdev); the `non-free` include/lib directories.
+   (pic-as accepts all of these. See §4.2.)
+5. **Keep header conventions:** `#include <pic18fregs.h>` selects the device header via its `#elif` chain;
+   PIC14 device headers `pic16fxxxx.h`. Keep `<sfr>bits.<bit>`, `NO_BIT_DEFINES` and `NO_LEGACY_NAMES`.
+6. **Keep the predefined macros:** `__SDCC_pic16`, `pic18fxxxx`, `__18Fxxxx`, `STACK_MODEL_nnn`,
+   `__SDCC_MODEL_nnn` (and the PIC14 equivalents). New parts get the same pattern
+   (`pic18f16q41`, `__18F16Q41`).
+7. **Keep documented semantics:**
+   * `__interrupt(n)` with n = 0 reset / 1 high (0x08) / 2 low (0x18), and `n` omitted = an ISR not
+     tied to a vector. On K/Q parts this is exactly compatibility mode (`MVECEN=OFF`), DS40002214G
+     §11.3.3.
+   * ISR register saving list (WREG, STATUS, BSR, PROD, FSR0).
+   * Small/large stack models with FSR1 = stack pointer and FSR2 = frame pointer.
+   * Small/large memory models and pointer sizes.
+   * The 3-byte generic pointer with the type in bits 7:6 of the top byte.
+8. **New features are additive and opt-in.** For example, vectored interrupts (Phase 7) use a new pragma
+   together with the already documented "n omitted" ISR form. No existing syntax changes meaning.
+
+### 5.1 Manual impact (target)
+
+| Manual section (line in `sdccman.lyx`) | Impact |
+|---|---|
+| PIC14 intro, device list (53449) | **Addition**: list new enhanced-core parts |
+| PIC Code Pages (54060) | None |
+| PIC14 Adding New Devices (54134) | **Rewrite** of the steps: generator instead of `inc2h.pl` on gputils `.inc`. Output files and their locations stay the same |
+| PIC14 Interrupt Code (54203) | None |
+| PIC14 Configuration Bits (54266) | None |
+| PIC14 Linking and Assembling (54342) | **Rewrite**: pic-as/libr (later sdas/sdld) instead of gpasm/gplink/mpasm; sample Makefiles use `sdcc` as the link driver |
+| PIC14 Command-Line Options, Environment Variables, Library (54686–55416) | None. Add one line on 64-bank/linear-memory parts under *Enhanced cores* |
+| PIC14 Known Bugs (55416) | Update as fixed |
+| PIC16 intro, device list (55443) | **Addition** |
+| PIC16 Global/Port options (55871–56544) | None (`--mplab-comp` noted as a no-op) |
+| Environment variables, preprocessor macros, directories (56544–57644) | None |
+| Pragmas (57644) | `udata` paragraph: drop the `.lkr` SECTION example (the compiler places bank sections itself); `stack` paragraph: one sentence on the linker. Others unchanged |
+| Header Files and Libraries, Libraries (58200–58416) | One sentence: "created with gplib" → "created with libr" (later sdar) |
+| Building the libraries (58416) | One sentence: "if gputils are found" → "if pic-as is found"; commands unchanged |
+| PIC16 Adding New Devices (58581) | **Rewrite** of the steps (generator). Same output files and locations |
+| Memory Models, Stack, Functions, Return values (58775–59423) | None |
+| Interrupts (59423) | None to existing text. **Addition**: subsection "Vectored interrupts (K42/K83/Q-series)" |
+| Generic Pointers (59751) | One cell: "12-bit data pointer" → "12-bit (14-bit on K42/K83/Q) data pointer" |
+| Configuration Bits (60042) | None |
+| PIC16 C Libraries, Tips (60135–61441) | Additions for NVM/UART on new parts |
+| Known Bugs: Extended Instruction Set, Regression Tests (61441–61849) | Update; regression via MPLAB simulator for new parts |
+
+Phase 12 is checked against this table. Any change that would rewrite a row marked "None" needs an
+explicit decision.
 
 ---
 
-## 6. Phased work plan
+## 6. Assembler/linker backend: pic-as first, then sdas (decided 2026-12-06)
+
+SDCC only produces assembly. The assembler/linker must know the new parts: processor IDs, 64-bank
+BANKSEL, `MOVFFL`, 14-bit `LFSR`, per-class access-bank mapping, config-bit names, memory layout.
+
+**Stage 1: XC8 `pic-as` (Phases 2–9).** Verified on this machine (§4.2): it handles every target class
+today, gets device data from the installed DFPs, supports separate assembly, `.lib` archives and the
+`.asm`/`.o`/`.lib`/`.hex` names the manual documents. Cost: a second assembler emitter in the ports and
+conversion of the hand-written library assembly. Trade-off: a proprietary (free) dependency. Users must
+install XC8, and SDCC cannot ship it.
+
+**Stage 2: SDCC's own `sdas`/`sdld` (Phase 10).** New `aspic14`/`aspic18` targets in `sdcc/sdas/`
+(asxxxx), following the existing small-MCU targets such as `aspdk14`. They make the toolchain fully
+FOSS and in-tree. pic-as remains available through `--asm=`/`--link=` and serves as the **encoding
+oracle** for testing.
+
+**gputils** is not pursued. It stays usable only for the pre-existing devices, as a baseline during the
+transition.
+
+### 6.1 Emitter abstraction
+
+All assembly text is produced in a few places: `glue.c` (sections, data, config, IVT),
+`main.c` (`_pic16_genAssemblerStart`, `_pic16_genIVT`, tool command lines at `main.c:1254/1265`), pCode
+printing in `pcode.c`, and the pic14 equivalents. Put these behind one table of emitter callbacks:
+
+| Construct | gpasm (today) | pic-as | sdas (Stage 2) |
+|---|---|---|---|
+| Header | `list p=18f…`, `radix dec` | `PROCESSOR 18F…` | `.module`, target pseudo-op |
+| Code section | `code` / `code <addr>` | `PSECT …,class=CODE,reloc=2` / absolute psect | `.area CODE` / `.org` |
+| Access RAM data | `udata_acs` | `PSECT …,class=COMRAM,space=1,noexec` | `.area ACSRAM` |
+| Banked data | `udata` | `PSECT …,class=BIGRAM` (or `BANKn`) | `.area DATA` |
+| Shared/overlay data | `udata_shr`, `udata_ovr` | psect with `ovrld` | overlay area |
+| Reserve | `res n` | `DS n` | `.ds n` |
+| Config | `CONFIG k=v` / `__config` | `CONFIG k=v` | config area + `.db` |
+| Bank select | `BANKSEL x` | `BANKSEL x` + `BANKMASK(x)` on operands | linker relocation |
+| Access operand | `, 0` / `, 1` | `, a`/`, c` / `, b` | `, a` / `, b` |
+| Globals/externs | `global` / `extern` | `GLOBAL` | `.globl` |
+
+The pic-as spellings for `udata_shr` and `udata_ovr` (overlay/shared) and for absolute data must be
+confirmed in the pic-as user guide in Phase 2. They are marked as unverified here.
+
+`--preplace-udata-with=udata_acs|udata_shr|udata_ovr` keeps its documented keywords; the emitter maps
+them to the backend's construct.
+
+---
+
+## 7. Phased work plan
 
 Each phase ends in a green build and green regression run on the **existing** devices. Nothing may
 regress for class-L PIC18 or classic 16F parts.
 
-### Phase 0: Baseline, toolchain and test harness
+### Phase 0: Baseline and test harness
 
-1. `git init` the tree and import the pristine snapshot as the first commit (base for every diff).
-2. Build SDCC for `pic14`/`pic16` only:
-   `./configure` with every other port disabled (`--disable-mcs51-port`, `--disable-z80-port`, …); the
-   `pic14`/`pic16` ports and `non-free` libraries are on by default (`--disable-pic14-port`, `--disable-pic16-port`,
-   `--disable-non-free` are the opt-outs).
-3. Acquire gputils source (latest release + SVN head), build it under `~/.local/opt/gputils-*`, and run
-   the existing `support/regression` for `pic16` (gpsim, 18F4620) and `pic14`. Record the baseline pass/fail
-   list in `tests/baseline/`.
-4. **gputils gap survey:** for each family in §1, check `gpasm -l` and the gputils processor table, config
-   tables and `.lkr` scripts. Record which parts are missing and which instructions are not encoded
-   (`MOVFFL`, `MOVSFL`, 6-bit `MOVLB`, 14-bit `LFSR`).
-5. **New-device test harness:** gpsim does not model the K/Q parts or the newer 16F parts. Add a
-   regression "emulator" wrapper that drives the **MPLAB X simulator through `mdb`** (MPLAB X v6.35 is
+1. Import the pristine snapshot as the first commit. **Done** (commit `1169042`).
+2. Build SDCC for `pic14`/`pic16` only: `./configure` with every other port disabled
+   (`--disable-mcs51-port`, `--disable-z80-port`, …). The `pic14`/`pic16` ports and `non-free` libraries
+   are on by default (`--disable-pic14-port`, `--disable-pic16-port`, `--disable-non-free` are the
+   opt-outs).
+3. Baseline with today's toolchain: install distro `gputils` + `gpsim` and run `support/regression` for
+   `pic16` (18F4620) and `pic14`. Record pass/fail in `tests/baseline/`. This is the reference the pic-as
+   backend must match on old parts.
+4. **MPLAB simulator harness:** gpsim does not model the K/Q parts or the newer 16F parts. Add a
+   regression "emulator" wrapper that drives the **MPLAB X simulator through `mdb`** (MPLAB X v6.35
    installed, DFPs in `~/.mchp_packs`). Write `support/regression/ports/pic16-q41/` and
    `ports/pic14-17146/` with `spec.mk` + `support.c`. Pass/fail is reported through a fixed RAM mailbox
-   that `mdb` reads after a breakpoint on `_exit`. Fall back to stdout over a simulated UART only if a
-   mailbox is not workable.
-6. Hardware smoke targets (for later phases): PIC18F16Q41 Curiosity Nano and a PIC16F17146 board.
+   that `mdb` reads after a breakpoint on `_exit`.
+5. Hardware smoke targets for later phases: PIC18F16Q41 Curiosity Nano and a PIC16F17146 board.
 
-*Exit:* reproducible build script `tools/build.sh`, baseline results committed, the gputils gap list
-written down in `docs/gputils-gaps.md`, and a "hello mailbox" C program running under `mdb`.
+*Exit:* reproducible `tools/build.sh`, baseline results committed, a "hello mailbox" program built with
+pic-as (by hand) running under `mdb`.
 
-### Phase 1: Device data generator (EDC → SDCC and gputils)
+### Phase 1: Device data generator (EDC → SDCC)
 
-Replace the hand-maintained device lists with one generator fed by the installed DFPs.
+Replace the hand-maintained device lists with one generator fed by the installed DFPs. **Outputs go to
+the same files and directories the manual documents**, so only the "how to add a device" steps change.
 
 1. `support/scripts/edc2sdcc.py` (Python stdlib only, `xml.etree`), reading `edc/*.PIC`:
-   * **1a. `pic16devices.txt` entries** with new keywords (see Phase 3): `ramsize`, `split`,
-     `accessram <lo> <hi>`, `accesssfr <lo> <hi>`, `sfrrange <lo> <hi>`, `gprrange` (one line per sector),
-     `bsrbits 4|6`, `movffl 0|1`, `lfsrbits 12|14`, `ivt <n_vectors>`, `intcon INTCON|INTCON0`,
-     `nvm eecon|nvmcon-k40|nvmcon-k42|nvmcon-q`, `eeprom <hexaddr> <size>`, `stackdepth`, config words with
-     implemented masks (`DCRDef impl`) and defaults (`default`), idloc range, `XINST`.
-   * **1b. `pic14devices.txt` entries** for every `16Exxx` part: `program`, `data`, `eeprom`, `enhanced 1`,
-     `maxram`, `bankmsk 0x1f80` (64-bank parts), `config 0x8007 …`, `regmap` (core regs mirrored in all
-     banks), `memmap` (shared 0x70–0x7F), plus new `linear 0x2000 <end>`.
-   * **1c. Headers + libdev sources** for both ports (`device/non-free/include/pic14|pic16/*.h`,
-     `device/non-free/lib/*/libdev/*.c`): SFRs, bitfield unions, legacy aliases (`LegacyAlias`),
-     `#pragma config` names and values (`DCRFieldDef`/`DCRMode`), interrupt vector numbers
-     (`edc:Interrupt` → `IRQ_<name>` enums for PIC18 K/Q).
-   * **1d. gputils inputs** (if Option A): processor-table rows, config-bit tables, `.lkr` scripts
-     (code, IVT area, access RAM, banks, config/idloc/EEPROM sections).
+   * **1a. `pic16devices.txt` entries.** The existing keywords keep their meaning. New keywords default
+     to today's behaviour: `accessram <lo> <hi>`, `accesssfr <lo> <hi>`, `sfrrange <lo> <hi>`, `gprrange`
+     (one per sector), `bsrbits 4|6`, `movffl 0|1`, `lfsrbits 12|14`, `ivt <n_vectors>`,
+     `intcon INTCON|INTCON0`, `nvm eecon|nvmcon-k40|nvmcon-k42|nvmcon-q`, `eeprom <hexaddr> <size>`,
+     `stackdepth`; config words with implemented masks (`DCRDef impl`) and defaults; idloc range; `XINST`.
+   * **1b. `pic14devices.txt` entries** for every `16Exxx` part (`program`, `data`, `eeprom`,
+     `enhanced 1`, `maxram`, `bankmsk 0x1f80`, `config 0x8007 …`, `regmap`, `memmap`, plus new
+     `linear 0x2000 <end>`).
+   * **1c. Headers + libdev** in the documented places: `device/non-free/include/pic16/pic18f*.h` (and the
+     `pic18fregs.h` `#elif` chain), `device/non-free/include/pic14/pic16f*.h`,
+     `device/non-free/lib/*/libdev/*.c`. Same naming conventions (`<sfr>bits.<bit>`, `NO_BIT_DEFINES`,
+     `NO_LEGACY_NAMES`, legacy aliases from `LegacyAlias`), config symbols for both `#pragma config` and
+     the `__code __at(__CONFIGx)` method, and interrupt vector numbers (`edc:Interrupt` →
+     `IRQ_<name>` macros, K/Q only).
+   * **1d. Backend memory map:** per device, the code/IVT/access/bank/config/idloc/EEPROM regions the
+     driver needs to place sections (pic-as `-Wl,-p`/class ranges now, sdld areas in Phase 10).
 2. Golden tests: regenerate a few **already-supported** devices (18F45K22, 16F1939, 16F18855) and diff them
    against the existing files. Explain every difference, or fix the generator.
 3. Licensing: EDC/DFP content is Microchip's. Generated headers/libdev go under `device/non-free/`, as the
-   existing ones do. The generator itself goes under `support/scripts/`.
+   current ones do (the manual's non-free explanation stays valid).
 
-*Exit:* `make -C device/non-free` builds libdev for at least 16F17146, 16F18877, 18F27Q10, 18F47K40,
-18F27K42, 18F16Q41, 18F57Q43, 18F27Q83, and the golden diffs are clean.
+*Exit:* generated headers/libdev compile for 16F17146, 16F18877, 18F27Q10, 18F47K40, 18F27K42, 18F16Q41,
+18F57Q43, 18F27Q83, and the golden diffs are clean.
 
-### Phase 2: PIC16 enhanced mid-range (`pic14` port). This is the quickest result.
+### Phase 2: pic-as backend (both ports, old devices first)
+
+1. Introduce the emitter abstraction (§6.1). Keep the gpasm emitter as-is. Add a pic-as emitter.
+   Selection: pic-as by default when found; gpasm when `--asm=gpasm` is given or pic-as is missing.
+   Keep `--asm=`/`--link=` working as documented (full path of an external tool).
+2. Driver (`main.c:1254/1265` and the pic14 equivalents): assemble with
+   `pic-as -mcpu=<dev> -mdfp=<pack>/xc8 -xassembler-with-cpp -c x.asm -o x.o`; link with `pic-as` plus
+   placement options derived from Phase 1d; produce `<name>.hex`. Locate pic-as and the DFP with the same
+   kind of search cpic uses (`~/apps/PIC_C_Compiler/crates/backend/src/toolchain.rs`: explicit path, env
+   var, `PATH`, install roots, newest version first). Add `SDCC_PIC_AS` / `SDCC_PIC_DFP` environment
+   variables as overrides. These are additions to the manual's environment-variable list.
+3. Symbols: SDCC refers to SFRs as `_PORTA` and defines them in libdev. Keep that model, so no dependency
+   on Microchip's `xc.inc` names. Emit `PROCESSOR` only.
+4. `#pragma udata bankN sym`, `#pragma code func addr`, `#pragma stack`, `--ivt-loc`: implement through
+   psect placement chosen by the driver, so users need no linker script.
+5. Convert the hand-written assembler in `device/lib/pic16` (`*.s`, `startup/*.c` inline asm,
+   `gptr*.c`, `eeprom*.c`, `stack.s`, …) and `device/lib/pic14`. Prefer a common syntax subset that
+   both assemblers accept. Use a small conversion script for the rest (guided by the MPASM→pic-as
+   migration guide).
+6. Library build: `device/lib/pic16/configure.gnu` + `make model-pic16` keep working (manual §Building the
+   libraries). Detection switches from gputils to pic-as. Archives are made with `libr` and keep the
+   `.lib` names.
+7. Gate: on **old** devices (18F4620, 18F45K22, 16F877A, 16F1939) the regression built with pic-as and run
+   under `mdb` matches the gpasm/gpsim baseline from Phase 0.
+
+*Exit:* old-device parity with pic-as; `sdcc -mpic16 -p18f4620 foo.c` produces `foo.hex` with no user-visible
+change apart from the tool that runs.
+
+### Phase 3: PIC16 enhanced mid-range (`pic14` port). This is the quickest new-device result.
 
 1. Replace the hard-coded `0xf80` alias mask in `src/pic14/pcode.c:1803–1811` (and the `allocInternalRegister`
    fallback at :1825) with `pic->bankMask`. Audit every other use of `0x80`/`0x180`/`0xf80` bank math in
@@ -246,185 +391,217 @@ Replace the hand-maintained device lists with one generator fed by the installed
    so that 6 bank bits are handled.
 2. Import the generated device entries and headers for all `16Exxx` parts (Phase 1b/1c).
 3. Linear memory: let the allocator place objects larger than one bank's GPR window (80 bytes) in a
-   `linear` section, and make codegen reach them through FSR0/FSR1 using linear addresses (0x2000+).
+   linear section, and make codegen reach them through FSR0/FSR1 using linear addresses (0x2000+).
    Start with the simplest rule: any aggregate > 80 bytes goes to linear memory and is always accessed
    indirectly.
-4. Config words: support 5-word config (`#pragma config` with names from the generated tables).
-5. NVM library: `device/lib/pic14/enhanced/`: EEPROM/PFM read/write through `NVMCON1/NVMADR/NVMDAT`,
-   including the unlock sequence. Take the exact sequence from each family's data sheet, which differ
-   between 16F18xxx and 16F17xxx; check with pic-docs.
-6. Regression: run the `pic14` regression on 16F17146 and 16F18877 under `mdb`. Then run the hardware
-   smoke tests: GPIO toggle, UART print, EEPROM round-trip, interrupt on timer.
+4. Config words: the documented PIC14 method (`__code __at(_CONFIGn)`) for the 5-word config; config
+   symbols come from the generated headers.
+5. NVM library under `device/lib/pic14/enhanced/` (built into `libsdcce.lib`): EEPROM/PFM access through
+   `NVMCON1/NVMADR/NVMDAT`, including the unlock sequence. Take the exact sequence from each family's
+   data sheet (verify with pic-docs).
+6. Regression on 16F17146 and 16F18877 under `mdb`; hardware smoke tests (GPIO, UART, EEPROM round-trip,
+   timer interrupt via the documented `__interrupt(0)`).
 
-*Exit:* regression suite passes on 16F17146 and 16F18877 at the classic-part pass rate. Hardware smoke
-tests pass on 16F17146.
+*Exit:* regression on 16F17146/16F18877 at the classic-part pass rate. Hardware smoke tests pass.
 
-### Phase 3: PIC18 device model refactor (no behaviour change)
+### Phase 4: PIC18 device model refactor (no behaviour change)
 
-Make the memory model data-driven before adding new classes, so that class L output stays identical
+Make the memory model data-driven before adding new classes, so that class-L output stays identical
 byte for byte.
 
-1. Extend `PIC16_device` (`src/pic16/device.h:63`) with: `accessRamLo/Hi`, `accessSfrLo/Hi`,
-   `sfrLo/Hi`, a GPR sector list, `bsrBits`, `hasMOVFFL`, `lfsrBits`, `nIvt`, `intconName`, `nvmType`,
-   `eepromBase/Size`, `stackDepth`. Note the struct-copy trick for `using` at `device.c:722` (fields between
-   `RAMsize` and `next` are memcpy'd); keep new fields in that range.
-2. Parse the new keywords in `device.c` (Phase 1a list). Defaults are the current legacy values, so old
-   entries mean exactly what they mean today.
+1. Extend `PIC16_device` (`src/pic16/device.h:63`) with `accessRamLo/Hi`, `accessSfrLo/Hi`, `sfrLo/Hi`,
+   a GPR sector list, `bsrBits`, `hasMOVFFL`, `lfsrBits`, `nIvt`, `intconName`, `nvmType`,
+   `eepromBase/Size`, `stackDepth`. Note the struct-copy trick for `using` at `device.c:722`
+   (fields between `RAMsize` and `next` are memcpy'd); keep new fields in that range.
+2. Parse the new keywords in `device.c`. Defaults equal the current legacy values.
 3. Replace `IDX_*` constants (`ralloc.h:129–192`) with a per-device core-SFR table filled at device init:
    address = `accessSfrBase | low_byte` for STATUS/WREG/BSR/FSRx/PROD/TOS/TBLPTR/PCLATx (same low byte
-   in every class, §3.1); INTCON/INTCON0 and NVM registers looked up by name from the device data.
-   Move `GPSIMIO` out of SFR space (or make it a debug-only, per-device option).
-4. Add helpers in one place (`device.c`) and use them everywhere:
+   in every class, §3.1). INTCON/INTCON0 and NVM registers are looked up by name. Move `GPSIMIO` out
+   of SFR space (or make it a debug-only, per-device option).
+4. One set of helpers in `device.c`, used everywhere:
    * `pic16_isAccessAddr(addr)`: replaces `ralloc.c:924–926`.
-   * `pic16_accessOffset(addr)`: for emitting `a=0` operands.
+   * `pic16_accessOffset(addr)`.
    * `pic16_isSfrAddr(addr)`, `pic16_bankOf(addr)`: replace the `0xF00 + split` checks in `main.c:288–300`.
 5. Data placement in `glue.c`: emit sections for the device's real GPR sectors and access-RAM range
    instead of assuming GPR = `0 … RAMsize-1`.
-6. Verify: class-L regression (gpsim) and a byte-for-byte `.asm` diff of the regression corpus before and
-   after for 18F4620, 18F45K22, 18F26J50.
+6. Verify: byte-for-byte `.asm` diff of the regression corpus before/after for 18F4620, 18F45K22,
+   18F26J50 (both emitters), plus regression unchanged.
 
-*Exit:* zero diffs in generated asm for class-L devices; regression unchanged.
+*Exit:* zero diffs in generated asm for class-L devices.
 
-### Phase 4: Class L+ (K40, Q10)
+### Phase 5: Class L+ (K40, Q10)
 
-These are mostly data and library changes; codegen is unchanged apart from BANKSEL for the non-access SFRs.
-
-1. Generated device entries/headers for K40 and Q10.
-2. Non-access SFRs (below 0xF60): confirm the banksel logic (`pcode.c` BANKSEL insertion and the
-   `opt_banksel` optimizer at `pcode.c:6951–7008, 8688+`) treats them as banked, which falls out of the
-   Phase 3 helpers.
+1. Generated device entries/headers for K40 and Q10. `pic18fregs.h` chain extended.
+2. Non-access SFRs (below 0xF60) are banked; check that the BANKSEL insertion and the `--obanksel`
+   optimiser (`pcode.c:6951–7008, 8688+`) treat them so via the Phase 4 helpers.
 3. **Fix `crt0i.c:105–106`**: the raw `0xa6` EECON1 writes must be conditional on `nvmType == eecon`.
    On NVMCON parts, TBLRD reads program memory without that setup; confirm in DS40002043 (Q10) and the K40
-   sheet before deleting it. Do the same for `crt0.c`/`crt0iz` variants. Build startup objects per NVM
-   class (e.g. `crt0i_nvm.o`) and choose between them in `main.c` by device.
-4. NVM library rewrite for `NVMCON0/1`, `NVMADRL/H/U`, `NVMDATL` (EEPROM at 0x310000), with unlock
-   sequences from DS40002043 and the K40 data sheet.
-5. Config words 0x300000–0x30000B from the generator.
+   sheet before removing it. Do the same for the `crt0.c` variants. The documented `--use-crt=`/`--no-crt`
+   behaviour is unchanged; the driver picks the default crt per NVM class.
+4. NVM library for `NVMCON0/1`, `NVMADRL/H/U`, `NVMDATL` (EEPROM at 0x310000), unlock sequences from
+   DS40002043 and the K40 data sheet. `__eeprom` generic-pointer paths (`eeprom*_gptr*.c`) per class.
+5. Config words 0x300000–0x30000B from the generator, through the documented `#pragma config`.
 
 *Exit:* 18F27Q10 and 18F47K40 pass the regression under `mdb`.
 
-### Phase 5: Class K (K42/K83) and class Q codegen
+### Phase 6: Class K (K42/K83) and class Q codegen
 
-1. **New instructions** in `src/pic16/pcode.c` / `pcode.h`: `MOVFFL` (3 words; mark as a 3-word skip
-   target in flow analysis and in `pcodepeep.c`), `MOVSFL` only if XINST support is kept for these
-   parts. Check that the `MOVLB` operand and the BANKSEL insertion/optimiser handle banks 16–63 when
-   `bsrBits == 6`.
-2. **Long moves:** introduce one helper `pic16_emitMove(src, dst)` that picks one of:
-   * `MOVFF` if both addresses ≤ 0xFFF,
-   * `MOVFFL` if the device has it,
-   * `MOVF src,W` + `MOVWF dst` (with BANKSEL) as the fallback when W is free.
-   Route all ~41 `POC_MOVFF` emission sites in `gen.c`, `genarith.c`, `genutils.c` through it. Watch the
-   ISR prologue/epilogue and the `PCLATH/PCLATU` and `TOS` sequences, where W is live.
+1. **New instructions** in `src/pic16/pcode.c` / `pcode.h`: `MOVFFL` (3 words; flow analysis and
+   `pcodepeep.c` size accounting). `MOVSFL` only if XINST is supported on these parts. Check that the
+   `MOVLB` operand and the BANKSEL insertion/optimiser handle banks 16–63 when `bsrBits == 6`.
+2. **Long moves:** one helper `pic16_emitMove(src, dst)` choosing `MOVFF` (both ≤ 0xFFF), `MOVFFL`
+   (device has it), or `MOVF`/`MOVWF` with BANKSEL when W is free. Route all ~41 `POC_MOVFF` emission
+   sites in `gen.c`, `genarith.c`, `genutils.c` through it. Watch the ISR prologue/epilogue and the
+   `PCLATH/PCLATU` and `TOS` sequences, where W is live.
 3. **LFSR 14-bit:** remove the 12-bit truncation (`gen.c:9070–9077`, `pcode.c:4134–4141` →
    `newpCodeOpLit14`); keep the 12-bit check only for `lfsrBits == 12`.
-4. **Pointers:** confirm that `__data` pointers (16-bit) and generic pointers (24-bit, tag in top byte)
-   carry 14-bit data addresses correctly through `gptrget*/gptrput*`, `memcpy*`, `memset`, and the
-   stack/frame code (`FSR1`/`FSR2` as software stack/frame pointers).
-5. **Access bank:** use `pic16_accessOffset()` everywhere an `a=0` operand is emitted. In particular,
-   library `.c` files with inline asm that hard-code `, 0`/`, a` on SFRs need review. Core regs are fine
-   because their low byte is unchanged; anything else must go through BANKSEL.
-6. **Interrupt control:** `INTCON` → device's `intconName` in `gen.c:3345–3356` (GIE is still bit 7).
-7. **Stack:** default stack placement in GPR (not access RAM); `--stack-loc` checks use the new helpers;
-   reflect 127-deep return stack only in documentation (no codegen effect).
-8. **Startup:** class-K/Q `crt0*` (no EECON1; stack init with 14-bit `LFSR`; clear/copy loops using
-   14-bit pointers).
-9. **XINST:** Q41 documents an extended instruction set (DS40002214G §9.5.2). Keep `--extended`
-   unsupported on K/Q in the first pass (emit an error), and make the `XINST=OFF` default warning at
-   `glue.c:1785` driven by the device data.
+4. **Pointers:** same 3-byte generic pointer format as documented. The data variant simply carries 14
+   address bits (manual cell update, §5.1). Check `gptrget*/gptrput*`, `memcpy*`, `memset`, and the
+   stack/frame code (FSR1/FSR2, both documented stack models).
+5. **Access bank:** use `pic16_accessOffset()` everywhere an `a=0` operand is emitted. Review library
+   inline asm that hard-codes `, 0`/`, a` on non-core SFRs.
+6. **Interrupt control:** `INTCON` → device's `intconName` in `gen.c:3345–3356` (GIE is still bit 7,
+   DS40002214G §11.13.1).
+7. **Stack:** documented `#pragma stack` and stack models unchanged. The stack is placed in GPR (not
+   access RAM). Checks use the Phase 4 helpers.
+8. **Startup:** class-K/Q `crt0*` (no EECON1; 14-bit `LFSR`; 14-bit init loops).
+9. **XINST:** `--extended` keeps its documented meaning. On K/Q parts it is rejected with a clear error
+   in the first pass. The `XINST=OFF` warning at `glue.c:1785` is driven by device data.
+10. **Interrupts:** the documented `__interrupt(1|2)` works unchanged in compatibility mode
+    (`MVECEN=OFF`, vectors 0x08/0x18 per DS40002214G §11.3.3). The generated default config sets
+    `MVECEN=OFF` unless the user overrides it.
 
-*Exit:* regression passes under `mdb` for 18F27K42, 18F16Q41, 18F57Q43, 18F27Q83 at the class-L pass rate.
-Hardware smoke tests on the 18F16Q41 Curiosity Nano: GPIO, UART1, timer interrupt in compatibility mode
-(`MVECEN=OFF`).
+*Exit:* regression under `mdb` for 18F27K42, 18F16Q41, 18F57Q43, 18F27Q83 at the class-L pass rate;
+hardware smoke test on the 18F16Q41 Curiosity Nano with a timer ISR via `__interrupt(1)`.
 
-### Phase 6: Vectored interrupts (`MVECEN = 1`)
+### Phase 7: Vectored interrupts (`MVECEN = ON`), additive only
 
-1. Syntax: keep `__interrupt 1`/`__interrupt 2` (high/low, compatibility mode). Add
-   `__interrupt(IRQ_xxx)`, with vector numbers coming from the generated header enums (from
-   `edc:Interrupt`), plus a `default` handler. Parser: `src/SDCC.y` interrupt attribute; port hook to
-   validate the number against `nIvt`.
-2. Emit the IVT as an absolute section at IVTBASE (default 0x000008, option `--ivt-base=`): one 16-bit
-   word per vector containing `ISR >> 2` (DS40002214G §11.3.2). Unused vectors point at the default
-   handler. ISRs must be placed on 4-byte-aligned addresses, so emit `align 4` or the gputils equivalent.
-3. `_pic16_genIVT` (`main.c:1033`) and the absolute-symbol logic in `gen.c:3464–3530` must branch on
-   `MVECEN` mode: select it with `#pragma config MVECEN=ON` detection (as `has_xinst_config` already does)
-   or with a command-line flag.
-4. Priority: `IPRx`-based priority stays user code; the compiler only needs to know which ISRs may run
-   at low priority, so that it does not use `RETFIE FAST` in them.
+Keep `__interrupt(n)` exactly as documented. Add:
+
+1. `#pragma ivt <IRQ_name|number> <function>` (repeatable) plus `#pragma ivt default <function>`. The
+   function is declared with the documented "n omitted" form, `void f(void) __interrupt`, which already
+   produces an ISR not tied to a vector. `IRQ_<name>` macros come from the generated headers.
+2. Emit the IVT when any `#pragma ivt` is present (or `#pragma config MVECEN=ON` is seen, detected like
+   `has_xinst_config`). The table has one 16-bit word per vector containing `ISR >> 2` (DS40002214G
+   §11.3.2). Unused entries go to the default handler. ISRs are aligned to 4 bytes.
+3. IVTBASE: default 0x000008. The documented `--ivt-loc=n` relocates it, the same meaning it has today
+   for bootloaders. Write IVTBASE at startup when it is not the default (unlock sequence DS40002214G
+   §11.3.4).
+4. Low-priority ISRs never use `RETFIE FAST`.
 
 *Exit:* a test with three vectored ISRs (timer, UART RX, default) passes under `mdb` and on hardware.
 
-### Phase 7: Libraries
+### Phase 8: Libraries
 
-1. NVM (EEPROM/PFM) for every NVM class. Rebuild the `__eeprom` generic-pointer paths
-   (`eeprom*_gptr*.c`) per class.
-2. Streams (`strmusart.c`, `strmmssp.c`): K42/Q UART and SPI/I2C register names differ. Provide
-   class-specific variants or a small HAL keyed on generated header macros.
-3. `libio` (legacy peripheral library): mark it legacy-only and do not port it.
-4. Make sure `--use-non-free` picks the right `libdev` and startup object for the selected device class.
+1. NVM (EEPROM/PFM) for every NVM class (Phases 3, 5).
+2. Streams (`strmusart.c`, `strmmssp.c`; manual §Standard I/O Streams): keep the documented stream
+   names and API. K42/Q UART and SPI/I2C register names differ, so add per-class implementations
+   behind the same symbols.
+3. `libio` (legacy peripheral library): unchanged for old parts; new parts are added to
+   `libio/*.ignore` as the manual's "Adding New Devices" step already describes.
+4. `#pragma library c|math|io|debug` resolves to the same documented library names.
 
-### Phase 8: Optimisation (after correctness)
+### Phase 9: Second-source check with pic-as
 
-* ISR prologue/epilogue: skip software saves of registers the VIC already saves in hardware (first check
-  the register list in DS40002214G §11.6 / Fig. 11-6 and the `SHADCON` register).
+Before replacing the assembler, freeze the behaviour: the full regression on all target devices,
+hardware smoke tests, and a listing of every instruction form the compiler and libraries use. The
+listing comes from `pic-as` listings and is the oracle for Phase 10.
+
+### Phase 10: SDCC-native assembler and linker (`sdas`/`sdld`)
+
+1. New `sdcc/sdas/aspic14` and `sdcc/sdas/aspic18` on the asxxxx core (`sdas/asxxsrc`), modelled on
+   the existing `aspdk*` small-MCU targets. Instruction tables generated from data-sheet opcode tables
+   (DS40002214G §45.1, DS40002343F §41.2) and checked against the pic-as oracle.
+2. `sdld` relocations needed beyond the usual: bank select (address → BSR bits, 4 or 6 bits; PIC16
+   address >> 7), access-bank offset with range check, PCLATH page bits (PIC14), 21-bit `CALL`/`GOTO`
+   targets split over two words, `MOVFFL`'s 14-bit fields spread across three words, PIC18 word
+   alignment and PIC14 word addressing.
+3. Device memory maps from the Phase 1 generator become sdld area definitions. Config words and idlocs
+   are emitted as data at their documented addresses.
+4. Third emitter `--asm=sdas` (asxxxx syntax). The driver keeps the documented file names: `.asm` in,
+   `.o` objects, `.lib` libraries (`sdar`), `.hex` out.
+5. Gate: regression parity with the pic-as build on all devices; byte-identical hex for a corpus of
+   test programs (same placement rules) or, where placement legitimately differs, identical
+   instruction encodings per the oracle listing.
+6. Switch the default to sdas. pic-as stays available through `--asm=`/`--link=`, as the manual already
+   documents for external assemblers.
+
+*Exit:* `sdcc -mpic16 -p18f16q41 foo.c` and `sdcc -mpic14 -p16f17146 foo.c` build and pass the
+regression with no Microchip tool installed (the MPLAB simulator remains the test runner).
+
+### Phase 11: Optimisation (after correctness)
+
+* ISR prologue/epilogue: skip software saves of registers the VIC already saves in hardware (check the
+  register list in DS40002214G §11.6 / Fig. 11-6 and `SHADCON`). The documented "registers saved" list
+  stays true, because the registers are still saved, just by hardware.
 * BANKSEL optimiser for 64 banks and for the split access bank on Q-class.
-* Prefer access-RAM placement of hot temporaries (now 0x500–0x55F on Q).
-* PIC16: replace repeated BANKSELs with linear-FSR access for large structs.
+* Prefer access-RAM placement of hot temporaries (0x500–0x55F on Q).
+* PIC14: linear-FSR access for large structs instead of repeated BANKSELs.
 * Size/speed comparison against XC8 (free mode) on a fixed benchmark set.
 
-### Phase 9: Documentation and release
+### Phase 12: Documentation and release
 
-* `doc/sdccman.lyx` PIC sections: new devices, classes, interrupt syntax, NVM library, toolchain
-  requirements (gputils fork version).
+* Apply exactly the edits in §5.1. Any extra rewrite needs a reason recorded in the commit message.
+* Device lists regenerated from `-plist`/`-phelp` output.
 * `ChangeLog` entries per phase.
-* Optional: offer the generator and model refactor upstream to SDCC (separate decision).
+* Optional: offer the generator, model refactor and sdas targets upstream (separate decision).
 
 ---
 
-## 7. Testing strategy
+## 8. Testing strategy
 
 | Layer | Tool | Devices |
 |---|---|---|
-| Compiler unit/regression (existing) | `support/regression` + gpsim | 18F4620, 16F877A/16F1939 (class L, classic): no-regression gate |
-| Regression on new parts | `support/regression` + `mdb` wrapper (Phase 0.5) | 16F17146, 16F18877, 18F27Q10, 18F47K40, 18F27K42, 18F16Q41, 18F57Q43, 18F27Q83 |
-| Assembler encoding | gpasm listing vs. data-sheet opcode tables | MOVFFL, MOVLB (6-bit), LFSR (14-bit), BANKSEL in banks 16–63 |
-| Generated asm diff | Before/after `.asm` for class L | Phase 3 gate |
+| Baseline (existing) | `support/regression` + gputils/gpsim | 18F4620, 16F877A/16F1939: reference for Phase 2 parity |
+| Regression, all phases | `support/regression` + `mdb` wrapper (Phase 0.4) | old parts above + 16F17146, 16F18877, 18F27Q10, 18F47K40, 18F27K42, 18F16Q41, 18F57Q43, 18F27Q83 |
+| Generated asm diff | Before/after `.asm` for class L | Phase 4 gate |
+| Encoding oracle | pic-as listing vs. aspic14/aspic18 output; data-sheet opcode tables | Phase 10 gate: every instruction form incl. MOVFFL, 6-bit MOVLB, 14-bit LFSR, banks 16–63 |
 | Startup / NVM / interrupts | Targeted C tests under `mdb` | Each NVM class, both IVT modes |
+| Manual examples | Every code example in the PIC14/PIC16 chapters compiled for an old and a new part | Phase 12 gate: documented behaviour still holds |
 | Hardware smoke | PIC18F16Q41 CNANO, PIC16F17146 board | GPIO, UART, timer ISR, EEPROM round-trip |
 
 ---
 
-## 8. Risks and open questions
+## 9. Risks and open questions
 
-1. **gputils effort** is unknown until the Phase 0 survey. It could be larger than the SDCC work. That is
-   what decides between Option A and Option B.
-2. **No open simulator** for K/Q parts. `mdb` is proprietary but free, and the regression suite will
-   depend on it for new parts.
-3. **W liveness around long moves**: the `MOVF/MOVWF` fallback needs W to be free. Prefer `MOVFFL` on
-   every K/Q part (all have it), and keep the fallback only for odd cases.
-4. **Three-word instructions** (`MOVFFL`) after skip instructions: the skip only skips one word, and the
-   data sheets encode the 2nd/3rd words as `NOP`-like (`1111 …`) so that skipping is safe
-   (DS40002214G §7.4.3 example, p.31–32). Flow analysis and peephole size accounting must count 3 words.
-5. **Errata**: check family errata (e.g. DS80000901 for Q41, DS80000832 for Q10, DS80001009 for 16F17146)
-   with pic-docs `search_errata` before finalising NVM and interrupt code.
-6. **Licensing** of EDC-derived output (keep it in `non-free/`, as the current headers are).
-7. **Upstream drift**: this is a snapshot (r17356). Keep the changes in small, rebasable commits.
+1. **pic-as dependency** (Stage 1): proprietary, version drift. Pin and record versions: XC8 v4.00,
+   PIC18F-Q DFP 1.31.492, PIC16F1xxxx DFP 1.32.471, PIC18F-K DFP (record in Phase 0). Re-run the
+   regression when any of them changes.
+2. **Overlay/shared data in pic-as** (`udata_ovr`, `udata_shr`, absolute data) must map cleanly, or the
+   documented `--preplace-udata-with` keywords lose meaning. Confirm in Phase 2 step 1.
+3. **Inline assembler** in user code (`__asm … __endasm`) was gpasm syntax. Keep a common subset working
+   on all emitters and document the subset (an addition to the manual, not a rewrite).
+4. **sdld relocation work** (Phase 10) is the largest single item. The pic-as oracle keeps it testable.
+5. **No open simulator** for K/Q parts. `mdb` is proprietary but free.
+6. **W liveness around long moves**: prefer `MOVFFL` on every K/Q part (all have it).
+7. **Three-word instructions** (`MOVFFL`) after skips: the 2nd/3rd words are `1111 …` (NOP-like) so a
+   skip lands safely (DS40002214G §7.4.3, p.31–32). Flow analysis and peephole size accounting must
+   count 3 words.
+8. **Errata**: check DS80000901 (Q41), DS80000832 (Q10), DS80001009 (16F17146) with pic-docs before
+   finalising NVM and interrupt code.
+9. **Licensing** of EDC-derived output: keep it in `non-free/`, as the manual already explains.
+10. **Upstream drift**: snapshot r17356. Keep changes in small, rebasable commits.
 
 ---
 
-## 9. Suggested order and rough size
+## 10. Suggested order and rough size
 
 | Phase | Depends on | Relative size |
 |---|---|---|
-| 0 Baseline + harness + gputils survey | — | M |
+| 0 Baseline + mdb harness | — | M |
 | 1 EDC generator | 0 | L |
-| 2 PIC16 enhanced mid-range | 1 | M |
-| 3 PIC18 model refactor | 0 | M |
-| 4 Class L+ (K40/Q10) | 1, 3 | S–M |
-| 5 Class K/Q codegen | 1, 3 (and gputils from 0/1d) | L |
-| 6 Vectored interrupts | 5 | M |
-| 7 Libraries | 4, 5 | M |
-| 8 Optimisation | 5–7 | open-ended |
-| 9 Docs | all | S |
+| 2 pic-as backend (old devices) | 0, 1d | L |
+| 3 PIC16 enhanced mid-range | 1, 2 | M |
+| 4 PIC18 model refactor | 2 | M |
+| 5 Class L+ (K40/Q10) | 1, 4 | S–M |
+| 6 Class K/Q codegen | 1, 4 | L |
+| 7 Vectored interrupts | 6 | M |
+| 8 Libraries | 5, 6 | M |
+| 9 Freeze + oracle listings | 3–8 | S |
+| 10 sdas/sdld (aspic14/aspic18) | 9 | L–XL |
+| 11 Optimisation | 6–8 | open-ended |
+| 12 Docs (per §5.1) | all | S |
 
-The first user-visible result is Phase 2 (modern PIC16, e.g. 16F17146). The first PIC18 result is
-Phase 4 (Q10/K40), followed by Phase 5 (Q41/Q43/K42).
+The first user-visible results: Phase 2 (same SDCC, new assembler, old parts), then Phase 3 (modern PIC16,
+e.g. 16F17146), Phase 5 (Q10/K40) and Phase 6 (Q41/Q43/K42). The fully FOSS toolchain arrives with
+Phase 10.
