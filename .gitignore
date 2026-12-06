@@ -3,3 +3,12 @@
 
 # Microchip data sheets: copyrighted, local reference only (searched via pic-docs)
 docs/*.pdf
+
+# Out-of-tree SDCC build (tools/build.sh) and regression output
+/build/
+# Raw regression logs (large; summaries and per-case results are committed)
+tests/baseline/*/run.log
+tests/harness/results/*/run.log
+
+# Python byte-code left by the regression scripts
+__pycache__/

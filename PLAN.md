@@ -305,6 +305,11 @@ them to the backend's construct.
 Each phase ends in a green build and green regression run on the **existing** devices. Nothing may
 regress for class-L PIC18 or classic 16F parts.
 
+Each phase also runs the size benchmark (`tools/size-bench.py --compare tests/size/baseline.tsv`,
+see `tests/size/README.md`). A phase may not make an SDCC row larger without a reason recorded in
+its commit message; when the numbers change for good, the reference is rewritten in the same
+commit (`--write`). New devices get benchmark rows when they become buildable (Phases 3, 5, 6).
+
 ### Phase 0: Baseline and test harness
 
 1. Import the pristine snapshot as the first commit. **Done** (commit `1169042`).
@@ -324,6 +329,41 @@ regress for class-L PIC18 or classic 16F parts.
 
 *Exit:* reproducible `tools/build.sh`, baseline results committed, a "hello mailbox" program built with
 pic-as (by hand) running under `mdb`.
+
+**Status (2026-12-06): done.** What was built, and where it differs from the steps above:
+
+* Step 2: `tools/build.sh` configures out of tree into `build/` (the `sdcc/` tree is never written
+  to) with every port but pic14/pic16 disabled, plus `--disable-ucsim --disable-sdcdb`.
+* Step 3: gputils 1.5.2 and gpsim 0.32.1 are the distro packages, unpacked without root into
+  `~/.local/opt/sdcc-pic-baseline` by `tools/setup-baseline-tools.sh`; `tools/env.sh` puts them on
+  `PATH`. `tools/run-baseline.sh` runs the stock `pic16` (18F4620) and `pic14` (16F877) suites and
+  writes `tests/baseline/<port>/` (summary, per-case results, tool versions).
+* Step 4: the harness supports **two simulators**: the MPLAB X simulator through `mdb`, and
+  **picsim** (`~/apps/picsim`, the project owner's own simulator; ~0.1 s per run against ~30–60 s
+  of `mdb` start-up; models 18F16Q41 family, 18F27Q10, K22, 16F171xx/152xx/131xx/132xx/180x6/183xx).
+  picsim is the everyday runner, and `mdb` is the reference and covers the parts picsim lacks. One
+  runner, `tools/run-sim.py`, drives both over the RAM-mailbox protocol in
+  `tests/harness/README.md`.
+* Step 4, ports: SDCC cannot target 18F16Q41/16F17146 until Phases 2/3/6, so ports for them could not
+  run yet. Instead `ports/pic16-mbox` and `ports/pic14-mbox` (part chosen by `SDCC_PIC_PART`,
+  simulator by `SDCC_PIC_SIM`) are proven now on **18F46K22** and **16F18345**, which today's
+  SDCC + gputils builds and both simulators model. The 18F46K22 has the flash and RAM of the
+  baseline's 18F4620; on the smaller 18F45K22 several tests no longer fit. The ports keep all
+  their data at fixed addresses, so the tests' own data is laid out as in the stock ports (some
+  tests write fixed addresses without reserving them). The new-device ports are thin variants
+  added with the phases that make them buildable. Full runs of both ports, compared with the
+  gpsim baseline (`tools/regression-results.py compare`), are still to be recorded.
+* Found on the way, fixed in `device/lib/pic16/setjmp.c`: `longjmp` wrote TOSU/TOSH/TOSL with
+  `MOVFF`, which the instruction set forbids ("The MOVFF instruction cannot use the PCL, TOSU,
+  TOSH or TOSL as the destination register", DS40001412H p.385), and read its return value with
+  an Access-Bank `MOVF` although the variable is relocatable (p.384). gpsim tolerated both;
+  picsim and `mdb` each failed `setjmp.c` differently. Both now go through `MOVFF`/WREG, and
+  `setjmp.c` passes under both simulators.
+* Open, for Phase 2: `bug-3563.c` writes outside its objects on pic16 (in the mailbox ports it
+  overwrites the mailbox; under gpsim the stray writes land where nothing reads them, so the
+  baseline counts it as a pass).
+* Exit check: `tests/harness/hello/hello_q41.S` and `hello_17146.S` (pic-as, by hand) print
+  `hello mailbox` under both `mdb` and picsim.
 
 ### Phase 1: Device data generator (EDC → SDCC)
 
@@ -531,13 +571,44 @@ regression with no Microchip tool installed (the MPLAB simulator remains the tes
 
 ### Phase 11: Optimisation (after correctness)
 
-* ISR prologue/epilogue: skip software saves of registers the VIC already saves in hardware (check the
-  register list in DS40002214G §11.6 / Fig. 11-6 and `SHADCON`). The documented "registers saved" list
-  stays true, because the registers are still saved, just by hardware.
-* BANKSEL optimiser for 64 banks and for the split access bank on Q-class.
-* Prefer access-RAM placement of hot temporaries (0x500–0x55F on Q).
-* PIC14: linear-FSR access for large structs instead of repeated BANKSELs.
-* Size/speed comparison against XC8 (free mode) on a fixed benchmark set.
+Starting point, measured in Phase 0 (`tests/size/README.md`): on three portable programs SDCC uses
+**3.2–3.5× the flash of XC8 -Os on PIC18** (18F45K22) and **2.5–2.8× on PIC16** (16F18345), and
+4.5–7× (PIC18) and 1.4–3× (PIC16) the RAM. The existing options (`--optimize-cmp --optimize-df
+--obanksel=2`) save 2–5%; `--opt-code-size` changed nothing on `kernels.c` (pic16). Items, in suggested order (cheapest and safest first):
+
+1. **Stack sizing from the call graph.** The pic16 port reserves a 256-byte software stack by
+   default; most of SDCC's RAM figure is that reservation (`kernels.c`: 332 → 108 bytes with
+   `#pragma stack 0x100 32`). Compute the worst-case depth from the call graph (the `--calltree`
+   machinery) and reserve that, with a margin for indirect calls and ISRs. The documented
+   `#pragma stack` keeps overriding it.
+2. **Peephole and local fixes** seen in the generated code: XOR/IOR/ADD with a byte known to be zero,
+   the same shift computed in both arms of a conditional, a loop counter copied to a temporary
+   before `DECF`. Each is a few bytes, but they recur in every function. No ABI change.
+3. **Pointer-space inference.** An unqualified pointer is a 3-byte generic pointer, read through
+   `__gptrload`/`__gptrget*` library calls for every access. `const __data uint8_t *` instead took
+   `kernels.c` from 996 to 834 bytes (16%). Infer `__data`/`__code` where a function's pointer
+   arguments provably point into one space (within a translation unit), and add an opt-in option
+   that makes unqualified pointers data pointers. The documented 3-byte generic pointer stays the
+   default.
+4. **Static (overlaid) frames for non-reentrant functions.** Every pic16 function pushes and pops
+   the pseudo-registers it uses (`crc16`: 9 registers, 72 of 196 bytes) and reads its arguments
+   from the software stack (6 bytes of code per argument byte). XC8 instead gives each function a
+   fixed RAM frame, overlaid by call-graph analysis. This is the largest single gain for flash, RAM
+   and speed, and the largest job. It changes the documented calling convention (software stack,
+   FSR1 = stack pointer, FSR2 = frame pointer; §5 rule 7), so it must be **opt-in** (new option or
+   pragma; §5 rule 8), keep the stack convention for `__reentrant` functions, function pointers and
+   ISRs, and needs library builds for both conventions.
+5. ISR prologue/epilogue: skip software saves of registers the VIC already saves in hardware (check the
+   register list in DS40002214G §11.6 / Fig. 11-6 and `SHADCON`). The documented "registers saved" list
+   stays true, because the registers are still saved, just by hardware.
+6. BANKSEL optimiser for 64 banks and for the split access bank on Q-class.
+7. Prefer access-RAM placement of hot temporaries (0x500–0x55F on Q).
+8. PIC14: linear-FSR access for large structs instead of repeated BANKSELs; then the pic14 items
+   from the same analysis (pic14 was measured at 2.5–2.8× XC8 but its code not yet examined).
+
+Each item is measured with `tools/size-bench.py` and must keep the regression green on every device.
+The benchmark grows with real programs (the hardware smoke tests, a bootloader-sized program) as they
+appear.
 
 ### Phase 12: Documentation and release
 
@@ -553,8 +624,9 @@ regression with no Microchip tool installed (the MPLAB simulator remains the tes
 | Layer | Tool | Devices |
 |---|---|---|
 | Baseline (existing) | `support/regression` + gputils/gpsim | 18F4620, 16F877A/16F1939: reference for Phase 2 parity |
-| Regression, all phases | `support/regression` + `mdb` wrapper (Phase 0.4) | old parts above + 16F17146, 16F18877, 18F27Q10, 18F47K40, 18F27K42, 18F16Q41, 18F57Q43, 18F27Q83 |
+| Regression, all phases | `support/regression` + mailbox ports run by `tools/run-sim.py` under picsim or `mdb` (Phase 0.4) | old parts above + 16F17146, 16F18877, 18F27Q10, 18F47K40, 18F27K42, 18F16Q41, 18F57Q43, 18F27Q83 |
 | Generated asm diff | Before/after `.asm` for class L | Phase 4 gate |
+| Code/data size | `tools/size-bench.py` against `tests/size/baseline.tsv`, XC8 -O2/-Os as yardstick | Every phase; 18F45K22, 16F18345 now, new parts as they become buildable |
 | Encoding oracle | pic-as listing vs. aspic14/aspic18 output; data-sheet opcode tables | Phase 10 gate: every instruction form incl. MOVFFL, 6-bit MOVLB, 14-bit LFSR, banks 16–63 |
 | Startup / NVM / interrupts | Targeted C tests under `mdb` | Each NVM class, both IVT modes |
 | Manual examples | Every code example in the PIC14/PIC16 chapters compiled for an old and a new part | Phase 12 gate: documented behaviour still holds |
@@ -565,14 +637,17 @@ regression with no Microchip tool installed (the MPLAB simulator remains the tes
 ## 9. Risks and open questions
 
 1. **pic-as dependency** (Stage 1): proprietary, version drift. Pin and record versions: XC8 v4.00,
-   PIC18F-Q DFP 1.31.492, PIC16F1xxxx DFP 1.32.471, PIC18F-K DFP (record in Phase 0). Re-run the
-   regression when any of them changes.
+   MPLAB X v6.35 (`mdb`), PIC18F-Q DFP 1.31.492, PIC16F1xxxx DFP 1.32.471, PIC18F-K DFP 1.17.312,
+   PIC18Fxxxx DFP 1.8.178 (recorded in Phase 0; `tools/find-dfp.sh` picks the newest installed
+   pack per part). Re-run the regression when any of them changes.
 2. **Overlay/shared data in pic-as** (`udata_ovr`, `udata_shr`, absolute data) must map cleanly, or the
    documented `--preplace-udata-with` keywords lose meaning. Confirm in Phase 2 step 1.
 3. **Inline assembler** in user code (`__asm … __endasm`) was gpasm syntax. Keep a common subset working
    on all emitters and document the subset (an addition to the manual, not a rewrite).
 4. **sdld relocation work** (Phase 10) is the largest single item. The pic-as oracle keeps it testable.
-5. **No open simulator** for K/Q parts. `mdb` is proprietary but free.
+5. **Simulators for K/Q parts.** `mdb` is proprietary but free and models every part. picsim
+   (MIT, the project owner's own) models the Q41 family, 27Q10 and several new PIC16 families,
+   and is cross-checked against `mdb`. K40/K42/K83/Q43/Q83 are `mdb`-only for now.
 6. **W liveness around long moves**: prefer `MOVFFL` on every K/Q part (all have it).
 7. **Three-word instructions** (`MOVFFL`) after skips: the 2nd/3rd words are `1111 …` (NOP-like) so a
    skip lands safely (DS40002214G §7.4.3, p.31–32). Flow analysis and peephole size accounting must

@@ -123,12 +123,15 @@ int longjmp (jmp_buf buf, int rv) __naked
       CALL __gptrget4
       // buf[0] = STKPTR
       MOVWF _STKPTR
-      // buf[1] = TOSU
-      MOVFF _PRODL, _TOSU
-      // buf[2] = TOSH
-      MOVFF _PRODH, _TOSH
-      // buf[3] = TOSL
-      MOVFF _TABLAT, _TOSL
+      // buf[1..3] = TOSU, TOSH, TOSL.  Through WREG: MOVFF cannot use
+      // TOSU, TOSH or TOSL as the destination register (MOVFF description
+      // in the PIC18 instruction set, e.g. DS40001412H p.385).
+      MOVF _PRODL, W
+      MOVWF _TOSU
+      MOVF _PRODH, W
+      MOVWF _TOSH
+      MOVF _TABLAT, W
+      MOVWF _TOSL
 
       // __gptrget4 advances the pointer for another call as well
 #if defined(__SDCC_MODEL_LARGE)
@@ -150,7 +153,10 @@ int longjmp (jmp_buf buf, int rv) __naked
 #endif
 
       // Put the return value in PRODL:WREG
-      MOVF _longjmp_rv, W
+      // MOVFF, not MOVF: longjmp_rv is relocatable and need not be in the
+      // Access Bank, and MOVF here assembles with a = 0 (Access Bank), so it
+      // read whatever lay at the same offset there (DS40001412H p.384-385).
+      MOVFF _longjmp_rv, _WREG
       MOVFF (_longjmp_rv+1), _PRODL
 
       // If either PRODL or WREG is nonzero, return as-is, otherwise return 1

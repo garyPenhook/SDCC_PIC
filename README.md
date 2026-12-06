@@ -12,8 +12,8 @@ The starting point is the unmodified SDCC 4.6.5 source snapshot r17356 in [`sdcc
 
 ## Status
 
-**Planning.** No compiler changes have been made yet. The full plan is in **[PLAN.md](PLAN.md)**. It
-covers:
+**Phase 0 (baseline and test harness) done.** No compiler changes yet. The full plan is in
+**[PLAN.md](PLAN.md)**. It covers:
 
 * the memory-model classes of the new parts, taken from Microchip's device-pack (DFP) files and data
   sheets, with citations;
@@ -46,21 +46,39 @@ covers:
    * New parts: the MPLAB X simulator driven through `mdb`.
    * Hardware: a PIC18F16Q41 Curiosity Nano and a PIC16F17146 board.
 
+## Getting started
+
+```sh
+tools/setup-baseline-tools.sh   # gputils + gpsim, unpacked privately (no root); baseline only
+tools/build.sh                  # SDCC with only pic14/pic16, out of tree in build/
+tools/run-baseline.sh           # stock pic16/pic14 regression on gpsim -> tests/baseline/
+tools/size-bench.py --compare tests/size/baseline.tsv   # flash/RAM against the reference, XC8 as yardstick
+```
+
+The simulator harness (RAM mailbox, picsim and MPLAB `mdb` runners, regression ports) is described in
+[`tests/harness/README.md`](tests/harness/README.md).
+
 ## Repository layout
 
 | Path | Contents |
 |---|---|
-| `sdcc/` | SDCC 4.6.5 source snapshot r17356 (unmodified so far) |
+| `sdcc/` | SDCC 4.6.5 source snapshot r17356. Compiler unmodified; regression ports `pic16-mbox`/`pic14-mbox` added |
+| `tools/` | Build, baseline, pic-as and simulator-runner scripts |
+| `tests/baseline/` | Stock regression results on gputils/gpsim: the reference for Phase 2 |
+| `tests/harness/` | Mailbox protocol, hello-mailbox programs |
+| `tests/size/` | Size benchmark programs and reference numbers (SDCC vs XC8) |
+| `build/` | Out-of-tree build and test output. **Not committed** |
 | `PLAN.md` | The extension plan |
 | `sdccman.pdf`, `docs/doc/` | SDCC user documentation (user guide in PDF/HTML/text, sdas and ucsim docs) |
 | `docs/*.pdf` | Microchip data sheets used as references. **Not committed** (Microchip copyright); download them from microchip.com |
 
-## Requirements (planned)
+## Requirements
 
 * A C/C++ toolchain to build SDCC (see `sdcc/doc/INSTALL.txt`).
 * MPLAB XC8 (for `pic-as`, until the sdas backend lands) and the Microchip device packs for the target
   parts.
-* MPLAB X (`mdb`) to run the regression tests on the new devices.
+* MPLAB X (`mdb`) and/or [picsim](https://github.com/garyPenhook/PIC_Simulator) (`~/apps/picsim`) to run the regression tests on the new devices.
+* gputils + gpsim for the Phase 0 baseline only (`tools/setup-baseline-tools.sh`).
 
 ## Licence
 

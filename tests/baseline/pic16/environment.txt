@@ -1,0 +1,8 @@
+port:      pic16
+date:      2026-12-06T18:58:42Z
+duration:  2770 s
+sdcc:      SDCC : pic16/pic14 TD- 4.6.5 #17356 (Linux)
+gputils:   gpasm-1.5.2 #1325 (Sep 26 2025)
+gpsim:     gpsim-0.32.1 # (Mar 21 2026)
+host cc:   cc (GCC) 16.2.0
+snapshot:  1169042
