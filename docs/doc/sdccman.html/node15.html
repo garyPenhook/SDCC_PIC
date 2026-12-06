@@ -1,0 +1,141 @@
+<!DOCTYPE HTML>
+
+<!--Converted with LaTeX2HTML 2023 (Released January 1, 2023) -->
+<HTML lang="en">
+<HEAD>
+<TITLE>2.4.1 Building SDCC on Linux and BSD </TITLE>
+
+<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=utf-8">
+<META NAME="viewport" CONTENT="width=device-width, initial-scale=1.0">
+<META NAME="Generator" CONTENT="LaTeX2HTML v2023">
+
+<LINK REL="STYLESHEET" HREF="sdccman.css">
+
+<LINK REL="next" HREF="node16.html">
+<LINK REL="previous" HREF="node14.html">
+<LINK REL="next" HREF="node16.html">
+</HEAD>
+
+<BODY >
+
+<DIV CLASS="navigation"><!--Navigation Panel-->
+<A
+ HREF="node16.html">
+<IMG WIDTH="37" HEIGHT="24" ALT="next" SRC="next.png"></A> 
+<A
+ HREF="node14.html">
+<IMG WIDTH="26" HEIGHT="24" ALT="up" SRC="up.png"></A> 
+<A
+ HREF="node14.html">
+<IMG WIDTH="63" HEIGHT="24" ALT="previous" SRC="prev.png"></A> 
+<A ID="tex2html849"
+  HREF="node1.html">
+<IMG WIDTH="65" HEIGHT="24" ALT="contents" SRC="contents.png"></A> 
+<A ID="tex2html851"
+  HREF="node245.html">
+<IMG WIDTH="43" HEIGHT="24" ALT="index" SRC="index.png"></A> 
+<BR>
+<B> Next:</B> <A
+ HREF="node16.html">2.4.2 Building SDCC on Mac</A>
+<B> Up:</B> <A
+ HREF="node14.html">2.4 Building SDCC</A>
+<B> Previous:</B> <A
+ HREF="node14.html">2.4 Building SDCC</A>
+ &nbsp; <B>  <A ID="tex2html850"
+  HREF="node1.html">Contents</A></B> 
+ &nbsp; <B>  <A ID="tex2html852"
+  HREF="node245.html">Index</A></B> 
+<BR>
+<BR></DIV>
+<!--End of Navigation Panel-->
+
+<H2><A ID="SECTION00341000000000000000"></A><A ID="subsec:Building-SDCC-on-Linux"></A>
+<BR>
+<SPAN CLASS="arabic">2</SPAN>.<SPAN CLASS="arabic">4</SPAN>.<SPAN CLASS="arabic">1</SPAN> Building SDCC on Linux and BSD 
+</H2>
+
+<OL>
+<LI>Download the source package either from the SDCC Subversion repository
+or from snapshot builds, it will be named something like sdcc-src-yyyymmdd-rrrr.tar.bz2
+<kbd><A ID="tex2html20"
+  HREF="http://sdcc.sourceforge.net/snap.php">http://sdcc.sourceforge.net/snap.php</A></kbd>.
+</LI>
+<LI>Bring up a command line terminal, such as xterm.
+</LI>
+<LI>Unpack the file using a command like: <SPAN  CLASS="textsf"><SPAN  CLASS="textbf">tar
+-xvjf sdcc-src-yyyymmdd-rrrr.tar.bz2&rdquo;</SPAN></SPAN>, this will create a sub-directory
+called sdcc with all of the sources.
+</LI>
+<LI>Change directory into the main SDCC directory, for example type: <SPAN  CLASS="textsf"><SPAN  CLASS="textbf">cd
+sdcc</SPAN></SPAN><SPAN  CLASS="textsf">.</SPAN>
+</LI>
+<LI>Type <SPAN  CLASS="texttt">./configure</SPAN> This configures the package for compilation
+on your system.
+</LI>
+</OL>
+
+<UL>
+<LI>SDCC needs the boost libraries. On typical GNU/Linux distributions,
+they are in the search path, on typical BSD they are not, requiring
+e.g. <SPAN  CLASS="texttt">CXX=c++ -I/usr/local/include CC=cc ./configure</SPAN>
+instead.
+</LI>
+<LI>The pic14 and pic16 ports require gputils. If they are not available,
+and PIC support is not needed, you can instead use <SPAN  CLASS="texttt">./configure –disable-pic14-port –disable-pic16-port</SPAN>.
+</LI>
+<LI>When the treedec library is available, it should be found and used
+automatically (improving the compilation time / code quality trade-off).
+As of SDCC 3.7.0, the current develop branch from https://github.com/freetdi/tdlib
+is a suitable version of treedec.
+</LI>
+<LI>When the libu8ident library is available, it should be found and used
+automatically (improving diagnostics and standard-compliance for non-ASCII
+characters in identifiers). As of SDCC 4.6.0, the 0.4 release from
+https://github.com/rurban/libu8ident is a suitable version of libu8ident.
+</LI>
+</UL>
+
+<OL>
+<LI>Type <SPAN  CLASS="texttt">make</SPAN>. All of the source packages will compile, this can
+take a while.
+</LI>
+<LI>Type <SPAN  CLASS="texttt">make install</SPAN> as root. This copies the binary executables,
+the include files, the libraries and the documentation to the install
+directories. Proceed with section <A HREF="node25.html#sec:Testing-the-SDCC">2.7</A>.
+</LI>
+</OL>
+
+<P>
+
+<DIV CLASS="navigation"><HR>
+<!--Navigation Panel-->
+<A
+ HREF="node16.html">
+<IMG WIDTH="37" HEIGHT="24" ALT="next" SRC="next.png"></A> 
+<A
+ HREF="node14.html">
+<IMG WIDTH="26" HEIGHT="24" ALT="up" SRC="up.png"></A> 
+<A
+ HREF="node14.html">
+<IMG WIDTH="63" HEIGHT="24" ALT="previous" SRC="prev.png"></A> 
+<A ID="tex2html849"
+  HREF="node1.html">
+<IMG WIDTH="65" HEIGHT="24" ALT="contents" SRC="contents.png"></A> 
+<A ID="tex2html851"
+  HREF="node245.html">
+<IMG WIDTH="43" HEIGHT="24" ALT="index" SRC="index.png"></A> 
+<BR>
+<B> Next:</B> <A
+ HREF="node16.html">2.4.2 Building SDCC on Mac</A>
+<B> Up:</B> <A
+ HREF="node14.html">2.4 Building SDCC</A>
+<B> Previous:</B> <A
+ HREF="node14.html">2.4 Building SDCC</A>
+ &nbsp; <B>  <A ID="tex2html850"
+  HREF="node1.html">Contents</A></B> 
+ &nbsp; <B>  <A ID="tex2html852"
+  HREF="node245.html">Index</A></B> </DIV>
+<!--End of Navigation Panel-->
+
+</BODY>
+</HTML>

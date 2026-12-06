@@ -1,0 +1,164 @@
+<!DOCTYPE HTML>
+
+<!--Converted with LaTeX2HTML 2023 (Released January 1, 2023) -->
+<HTML lang="en">
+<HEAD>
+<TITLE>3.3.1 Language dialect Options</TITLE>
+
+<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=utf-8">
+<META NAME="viewport" CONTENT="width=device-width, initial-scale=1.0">
+<META NAME="Generator" CONTENT="LaTeX2HTML v2023">
+
+<LINK REL="STYLESHEET" HREF="sdccman.css">
+
+<LINK REL="next" HREF="node55.html">
+<LINK REL="previous" HREF="node53.html">
+<LINK REL="next" HREF="node55.html">
+</HEAD>
+
+<BODY >
+
+<DIV CLASS="navigation"><!--Navigation Panel-->
+<A
+ HREF="node55.html">
+<IMG WIDTH="37" HEIGHT="24" ALT="next" SRC="next.png"></A> 
+<A
+ HREF="node53.html">
+<IMG WIDTH="26" HEIGHT="24" ALT="up" SRC="up.png"></A> 
+<A
+ HREF="node53.html">
+<IMG WIDTH="63" HEIGHT="24" ALT="previous" SRC="prev.png"></A> 
+<A ID="tex2html1228"
+  HREF="node1.html">
+<IMG WIDTH="65" HEIGHT="24" ALT="contents" SRC="contents.png"></A> 
+<A ID="tex2html1230"
+  HREF="node245.html">
+<IMG WIDTH="43" HEIGHT="24" ALT="index" SRC="index.png"></A> 
+<BR>
+<B> Next:</B> <A
+ HREF="node55.html">3.3.2 Processor Selection Options</A>
+<B> Up:</B> <A
+ HREF="node53.html">3.3 Command Line Options</A>
+<B> Previous:</B> <A
+ HREF="node53.html">3.3 Command Line Options</A>
+ &nbsp; <B>  <A ID="tex2html1229"
+  HREF="node1.html">Contents</A></B> 
+ &nbsp; <B>  <A ID="tex2html1231"
+  HREF="node245.html">Index</A></B> 
+<BR>
+<BR></DIV>
+<!--End of Navigation Panel-->
+
+<H2><A ID="SECTION00431000000000000000">
+<SPAN CLASS="arabic">3</SPAN>.<SPAN CLASS="arabic">3</SPAN>.<SPAN CLASS="arabic">1</SPAN> Language dialect Options</A>
+</H2>
+
+<UL>
+<LI>[<SPAN  CLASS="textbf">&mdash;std-&lt;arg&gt;</SPAN>] Determine the language standard. For
+enhanced compatibility with other compilers, <SPAN  CLASS="textbf">&mdash;std</SPAN> can
+also be used with a single dash (i.e. <SPAN  CLASS="textbf">-std</SPAN>) and with <SPAN  CLASS="textbf">=</SPAN>
+or <SPAN  CLASS="textbf">_</SPAN> (whitespace) as delimiter. The language
+standard, specified via <SPAN  CLASS="textbf">&lt;arg&gt;</SPAN>, can be one of the following:
+
+<UL>
+<LI>[<SPAN  CLASS="textbf">c90</SPAN>] <SPAN  CLASS="textbf"><A ID="934"></A></SPAN> Follow
+the ISO/IEC 9899 First Edition standard (ANSI C89 / ISO C90). Alternative
+spellings: <SPAN  CLASS="textbf">c89</SPAN>, <SPAN  CLASS="textbf">iso9899:1990</SPAN>
+</LI>
+<LI>[<SPAN  CLASS="textbf">c94</SPAN>] <SPAN  CLASS="textbf"><A ID="938"></A></SPAN> Follow
+the ISO/IEC 9899 First Edition standard as modified in amendment 1.
+Alternative spelling: <SPAN  CLASS="textbf">c95, iso9899:199409</SPAN>
+</LI>
+<LI>[<SPAN  CLASS="textbf">c99</SPAN>] <SPAN  CLASS="textbf"><A ID="941"></A></SPAN> Follow
+the ISO/IEC 9899 Second Edition standard (ISO C99). Alternative spelling:
+<SPAN  CLASS="textbf">iso9899:1999</SPAN>
+</LI>
+<LI>[<SPAN  CLASS="textbf">c11</SPAN>] <SPAN  CLASS="textbf"><A ID="944"></A></SPAN> Follow
+the ISO/IEC 9899 Third Edition standard (ISO C11). Alternative spelling:
+<SPAN  CLASS="textbf">iso9899:2011</SPAN>
+</LI>
+<LI>[<SPAN  CLASS="textbf">c17</SPAN>] <SPAN  CLASS="textbf"><A ID="947"></A></SPAN> Follow
+the ISO/IEC 9899 Fourth Edition standard (ISO C17). Alternative spellings:
+<SPAN  CLASS="textbf">iso9899:2017</SPAN>, <SPAN  CLASS="textbf">c18</SPAN>, <SPAN  CLASS="textbf">iso9899:2018</SPAN>
+</LI>
+<LI>[<SPAN  CLASS="textbf">c23</SPAN>] <SPAN  CLASS="textbf"><A ID="952"></A></SPAN> Follow
+the ISO/IEC 9899 Fifth Edition standard (ISO C23). Alternative spelling:
+<SPAN  CLASS="textbf">c2x</SPAN>
+</LI>
+<LI>[<SPAN  CLASS="textbf">c2y</SPAN>] <SPAN  CLASS="textbf"><A ID="955"></A></SPAN> Enable
+features anticipated for the Sixth Edition standard (currently abbreviated
+ISO C2y).
+</LI>
+<LI>[<SPAN  CLASS="textbf">sdcc90</SPAN>] <SPAN  CLASS="textbf"><A ID="957"></A></SPAN>
+Generally follow ANSI C89 / ISO C90, but allow some SDCC behaviour
+that conflicts with the standard. Alternative spelling: <SPAN  CLASS="textbf">sdcc89</SPAN>
+</LI>
+<LI>[<SPAN  CLASS="textbf">sdcc99</SPAN>] <SPAN  CLASS="textbf"><A ID="960"></A></SPAN>
+Generally follow ISO C99, but allow some SDCC behaviour that conflicts
+with the standard.
+</LI>
+<LI>[<SPAN  CLASS="textbf">sdcc11</SPAN>] <SPAN  CLASS="textbf"><A ID="962"></A></SPAN>
+Generally follow ISO C11, but allow some SDCC behaviour that conflicts
+with the standard (default).
+</LI>
+<LI>[<SPAN  CLASS="textbf">sdcc17</SPAN>] <SPAN  CLASS="textbf"><A ID="964"></A></SPAN>
+Generally follow ISO C17, but allow some SDCC behaviour that conflicts
+with the standard. Alternative spelling: <SPAN  CLASS="textbf">sdcc18</SPAN>
+</LI>
+<LI>[<SPAN  CLASS="textbf">sdcc23</SPAN>] <SPAN  CLASS="textbf"><A ID="967"></A></SPAN>
+Generally follow ISO C23, but allow some SDCC behaviour that conflicts
+with the standard. Alternative spelling: <SPAN  CLASS="textbf">sdcc2x</SPAN>
+</LI>
+<LI>[<SPAN  CLASS="textbf">sdcc2y</SPAN>] <SPAN  CLASS="textbf"><A ID="970"></A></SPAN>
+Generally follow ISO C2y, but allow some SDCC behaviour that conflicts
+with the standard.
+</LI>
+</UL>
+</LI>
+<LI>[<SPAN  CLASS="textbf">&mdash;fdollars-in-identifiers<A ID="972"></A></SPAN>] Permit
+'$' as an identifier character.
+</LI>
+<LI>[<SPAN  CLASS="textbf">&mdash;fsigned-char<A ID="973"></A></SPAN>] By
+default char is <SPAN  CLASS="texttt">unsigned</SPAN>. To set the signedness for characters
+to signed, use the option -<SPAN  CLASS="textbf"></SPAN>-fsigned-char. If this option
+is not set and no signedness keyword (unsigned/signed) is given, a
+char will be unsigned. All other types are unaffected.
+</LI>
+<LI>[<SPAN  CLASS="textbf">&mdash;const-stringlit<A ID="976"></A></SPAN>] Make
+string literals const.
+</LI>
+</UL>
+<P>
+
+<DIV CLASS="navigation"><HR>
+<!--Navigation Panel-->
+<A
+ HREF="node55.html">
+<IMG WIDTH="37" HEIGHT="24" ALT="next" SRC="next.png"></A> 
+<A
+ HREF="node53.html">
+<IMG WIDTH="26" HEIGHT="24" ALT="up" SRC="up.png"></A> 
+<A
+ HREF="node53.html">
+<IMG WIDTH="63" HEIGHT="24" ALT="previous" SRC="prev.png"></A> 
+<A ID="tex2html1228"
+  HREF="node1.html">
+<IMG WIDTH="65" HEIGHT="24" ALT="contents" SRC="contents.png"></A> 
+<A ID="tex2html1230"
+  HREF="node245.html">
+<IMG WIDTH="43" HEIGHT="24" ALT="index" SRC="index.png"></A> 
+<BR>
+<B> Next:</B> <A
+ HREF="node55.html">3.3.2 Processor Selection Options</A>
+<B> Up:</B> <A
+ HREF="node53.html">3.3 Command Line Options</A>
+<B> Previous:</B> <A
+ HREF="node53.html">3.3 Command Line Options</A>
+ &nbsp; <B>  <A ID="tex2html1229"
+  HREF="node1.html">Contents</A></B> 
+ &nbsp; <B>  <A ID="tex2html1231"
+  HREF="node245.html">Index</A></B> </DIV>
+<!--End of Navigation Panel-->
+
+</BODY>
+</HTML>

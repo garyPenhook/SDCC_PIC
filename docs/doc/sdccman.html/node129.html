@@ -1,0 +1,78 @@
+<!DOCTYPE HTML>
+
+<!--Converted with LaTeX2HTML 2023 (Released January 1, 2023) -->
+<HTML lang="en">
+<HEAD>
+<TITLE>4.1.6 Side channels</TITLE>
+
+<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=utf-8">
+<META NAME="viewport" CONTENT="width=device-width, initial-scale=1.0">
+<META NAME="Generator" CONTENT="LaTeX2HTML v2023">
+
+<LINK REL="STYLESHEET" HREF="sdccman.css">
+
+<LINK REL="previous" HREF="node128.html">
+<LINK REL="next" HREF="node130.html">
+</HEAD>
+
+<BODY >
+
+<DIV CLASS="navigation"><!--Navigation Panel-->
+<A
+ HREF="node130.html">
+<IMG WIDTH="37" HEIGHT="24" ALT="next" SRC="next.png"></A> 
+<A
+ HREF="node123.html">
+<IMG WIDTH="26" HEIGHT="24" ALT="up" SRC="up.png"></A> 
+<A
+ HREF="node128.html">
+<IMG WIDTH="63" HEIGHT="24" ALT="previous" SRC="prev.png"></A> 
+<A ID="tex2html1764"
+  HREF="node1.html">
+<IMG WIDTH="65" HEIGHT="24" ALT="contents" SRC="contents.png"></A> 
+<A ID="tex2html1766"
+  HREF="node245.html">
+<IMG WIDTH="43" HEIGHT="24" ALT="index" SRC="index.png"></A> 
+<BR>
+<B> Next:</B> <A
+ HREF="node130.html">4.2 DS400 port</A>
+<B> Up:</B> <A
+ HREF="node123.html">4.1 MCS51 variants</A>
+<B> Previous:</B> <A
+ HREF="node128.html">4.1.5 Interfacing with Assembler Code</A>
+ &nbsp; <B>  <A ID="tex2html1765"
+  HREF="node1.html">Contents</A></B> 
+ &nbsp; <B>  <A ID="tex2html1767"
+  HREF="node245.html">Index</A></B> 
+<BR>
+<BR></DIV>
+<!--End of Navigation Panel-->
+
+<H2><A ID="SECTION00516000000000000000">
+<SPAN CLASS="arabic">4</SPAN>.<SPAN CLASS="arabic">1</SPAN>.<SPAN CLASS="arabic">6</SPAN> Side channels</A>
+</H2>
+
+<P>
+The command line option and pragma to avoid the introduction of side
+channels are supported in the backend. However, some side channels
+remain even when using it; these include:
+
+<UL>
+<LI>Division, modulo and multiplication operations can leak operand data.
+</LI>
+<LI>Shift operations can leak right operand data.
+</LI>
+<LI>Equality comparisons can leak operand data.
+</LI>
+<LI>Reads and writes via pointers can leak which intrinsic named address
+spaces the pointers point into.
+</LI>
+<LI>Floating-point operations (except unary minus) can leak operand data.
+</LI>
+</UL>
+
+<P>
+<BR><HR>
+
+</BODY>
+</HTML>
